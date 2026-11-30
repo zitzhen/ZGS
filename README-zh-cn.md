@@ -1,0 +1,108 @@
+# ZGS — ZIT General Software Source
+
+**ZGS**（ZIT General Software Source，通用软件源）是 ZIT Studio 维护的通用 Debian
+软件源仓库。它把上游 GitHub 项目自动打包成 `amd64` 的 `.deb`，签名后发布为可被
+`apt` 直接使用的仓库，托管于 <https://apt-general.zitzhen.cn>。
+
+## 与 zhento-Software-Source / kzhento-Software-Source 的关系
+
+ZGS 出现在 [zhento-Software-Source](https://github.com/zitzhen/zhento-Software-Source)
+与 [kzhento-Software-Source](https://github.com/zitzhen/kzhento-Software-Source) 之后，
+并**复用了它们绝大多数的代码**（构建脚本、CI 工作流、发布流程与签名机制基本一致）。
+
+与前两者专注于 ZhenTo（及其派生发行版）不同，ZGS 是**通用软件源**：
+
+> **它不限于在 ZhenTo 中使用，而是适用于所有 Debian 系发行版**
+> （Debian、Ubuntu、Linux Mint、Deepin、UOS、Kali 及各类 Debian/Ubuntu 衍生发行版）。
+
+也就是说，任何基于 Debian 的系统，只要满足架构与依赖要求，都可以添加本仓库并安装其中的软件。
+
+## 工作原理
+
+仓库的核心是一个 `Software.list` 清单文件，每行列出一个包含 `debian/` 打包目录的上游
+GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
+
+1. 解析 `Software.list`，生成构建矩阵；
+2. 依次 clone 上游仓库，用 `mk-build-deps` 安装构建依赖，执行
+   `dpkg-buildpackage -b -us -uc` 产出 `amd64` 二进制包；
+3. 用 `dpkg-scanpackages` / `apt-ftparchive` 生成 apt 索引与 `Release` 元数据；
+4. 使用 GPG 私钥对 `InRelease` / `Release.gpg` 签名，并导出公钥；
+5. 通过 `aws s3 sync` 把仓库同步到 Cloudflare R2 供 `apt` 拉取。
+
+## 仓库布局
+
+```
+ZGS/
+├── Software.list                 # 上游软件清单（每行一个 GitHub 仓库 URL）
+├── scripts/
+│   ├── parse-software-list.sh   # 解析清单，输出构建矩阵 JSON
+│   ├── diff-software-list.sh    # 计算相对某个基线新增的仓库
+│   ├── build-deb.sh             # 从上游仓库构建 amd64 .deb
+│   └── publish-repo.sh          # 组装、签名并导出 apt 元数据
+├── .github/workflows/           # 构建检查与发布 CI
+├── .githooks/                   # DCO 签名的版本化 Git 钩子
+├── CONTRIBUTING.md              # 贡献指南
+└── LICENSE                      # AGPL-3.0-only
+```
+
+## 快速开始
+
+### 添加本仓库
+
+在任意 Debian 系发行版上，先导入签名公钥并添加源：
+
+```bash
+# 导入仓库签名公钥
+sudo curl -fsSL https://apt-general.zitzhen.cn/apt-key.asc | sudo gpg --dearmor \
+  -o /etc/apt/trusted.gpg.d/zgs.gpg
+
+# 添加仓库源（Debian 系通用）
+echo "deb https://apt-general.zitzhen.cn stable main" \
+  | sudo tee /etc/apt/sources.list.d/zgs.list
+
+# 更新并安装
+sudo apt-get update
+sudo apt-get install <package-name>
+```
+
+> 当前仓库仅发布 `amd64` 架构、`stable` 套件、`main` 组件的包。
+
+### 本地构建与校验
+
+在 Debian/Ubuntu 环境（CI 运行于 `ubuntu-latest`）安装依赖并试构建：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git devscripts equivs dpkg-dev gnupg apt-utils
+
+# 校验清单
+./scripts/parse-software-list.sh Software.list
+
+# 试构建某个上游仓库
+./scripts/build-deb.sh https://github.com/zitzhen/patchsplit /tmp/debs
+```
+
+## 添加软件
+
+在 `Software.list` 中追加一个包含 `debian/` 目录的 GitHub 仓库 URL（每行一个），
+提交 PR 即可。合并后由维护者手动触发 **Publish apt repository to R2** 工作流发布。
+详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+清单规则（由 `scripts/parse-software-list.sh` 强制执行）：
+
+- 每行一个 HTTPS GitHub 仓库 URL，如 `https://github.com/zitzhen/patchsplit`；
+- 允许末尾的 `.git` 或 `/`，会自动归一化；
+- 空行与 `#` 开头的注释被忽略，行内 `#` 注释会被去除；
+- 重复 URL 会被忽略（并打印警告）；
+- 上游仓库**必须**包含有效的 `debian/` 目录，且能产出 `amd64` 的 `.deb`。
+
+## 许可证与贡献
+
+本项目以 [AGPL-3.0-only](LICENSE) 发布。所有提交需遵循 DCO
+（`Signed-off-by` 签名），克隆后启用版本化钩子即可自动添加签名：
+
+```bash
+git config core.hooksPath .githooks
+```
+
+欢迎通过 Issue 和 PR 参与贡献，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
