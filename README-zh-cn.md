@@ -27,7 +27,11 @@ GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
    `dpkg-buildpackage -b -us -uc` 产出 `amd64` 二进制包；
 3. 用 `dpkg-scanpackages` / `apt-ftparchive` 生成 apt 索引与 `Release` 元数据；
 4. 使用 GPG 私钥对 `InRelease` / `Release.gpg` 签名，并导出公钥；
-5. 通过 `aws s3 sync` 把仓库同步到 Cloudflare R2 供 `apt` 拉取。
+5. 为仓库根目录和每一层子目录生成可浏览的 `index.html`，让
+   <https://apt-general.zitzhen.cn> 能像 Apache 目录列表一样在浏览器里直接翻阅；
+6. 通过 `aws s3 sync` 把仓库同步到 Cloudflare R2 供 `apt` 拉取。其中 `index.html`
+   会单独上传并带上 `text/html` MIME 类型与较短的 `max-age`，确保浏览器渲染而不是
+   直接下载，同时目录内容保持较新。
 
 ## 仓库布局
 
@@ -38,7 +42,8 @@ ZGS/
 │   ├── parse-software-list.sh   # 解析清单，输出构建矩阵 JSON
 │   ├── diff-software-list.sh    # 计算相对某个基线新增的仓库
 │   ├── build-deb.sh             # 从上游仓库构建 amd64 .deb
-│   └── publish-repo.sh          # 组装、签名并导出 apt 元数据
+│   ├── publish-repo.sh          # 组装、签名并导出 apt 元数据
+│   └── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
 ├── .github/workflows/           # 构建检查与发布 CI
 ├── .githooks/                   # DCO 签名的版本化 Git 钩子
 ├── CONTRIBUTING.md              # 贡献指南
@@ -66,6 +71,12 @@ sudo apt-get install <package-name>
 ```
 
 > 当前仓库仅发布 `amd64` 架构、`stable` 套件、`main` 组件的包。
+
+### 浏览仓库内容
+
+用浏览器打开 <https://apt-general.zitzhen.cn>：根目录和每一层子目录
+（`pool/`、`dists/stable/` 等）都有生成的 `index.html`，列出文件名、大小和修改时间，
+可以直接点进去下载 `.deb`。
 
 ### 本地构建与校验
 
