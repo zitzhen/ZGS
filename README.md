@@ -57,7 +57,9 @@ ZGS/
 │   ├── build-deb.sh             # Builds an amd64 .deb from an upstream repository
 │   ├── publish-repo.sh          # Assembles, signs, and exports the apt metadata
 │   ├── collect-logs.sh          # Copies build logs into the staged /log/ directory
-│   └── generate-index.sh        # Writes browsable index.html files for the tree
+│   ├── log-file-name.sh         # Derives the published log name from a repo URL
+│   ├── generate-index.sh        # Writes browsable index.html files for the tree
+│   └── test-workflow-build-step.sh  # Runs a workflow run: block under bash
 ├── .github/workflows/           # Build-check and publish CI
 ├── .githooks/                   # Versioned Git hooks for DCO sign-off
 ├── CONTRIBUTING.md              # Contribution guide

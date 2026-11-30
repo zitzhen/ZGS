@@ -51,17 +51,12 @@ jobs:
 
       - name: Build the binary package
         run: |
-          # Derive a stable, filesystem-safe log name from the upstream URL so
-          # the published /log/<owner>-<repo>.log keeps a predictable path.
-          # The manifest parser already rejects anything that is not a plain
-          # https://github.com/<owner>/<repo>, but sanitise anyway so a name can
-          # never introduce a path separator or a stray character.
-          slug="${matrix.url#https://github.com/}"
-          slug="${slug%.git}"
-          slug="${slug%/}"
-          slug="${slug//\//-}"
-          slug="${slug//[^A-Za-z0-9._-]/-}"
-          ./scripts/build-deb.sh "$matrix.url" "$RUNNER_TEMP/debs" "$RUNNER_TEMP/logs/$slug.log"
+          # The log name is derived by a script, not inline: GitHub expressions
+          # like ${{ matrix.url }} must never be spliced into shell parameter
+          # expansion, which fails with "bad substitution" and broke every build.
+          slug="$(./scripts/log-file-name.sh "${{ matrix.url }}")"
+          echo "Build log: $RUNNER_TEMP/logs/$slug"
+          ./scripts/build-deb.sh "${{ matrix.url }}" "$RUNNER_TEMP/debs" "$RUNNER_TEMP/logs/$slug"
 
       - name: Upload the binary package
         uses: actions/upload-artifact@v4

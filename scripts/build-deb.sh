@@ -12,6 +12,14 @@ upstream_url="$1"
 output_dir="$2"
 log_file="${3:-}"
 arch_suffix="amd64"
+work_dir=""
+
+# Clean up the scratch directory however the script ends. work_dir is global and
+# may be empty when the build fails before it is created.
+cleanup() {
+  [[ -n "${work_dir:-}" ]] && rm -rf "$work_dir"
+}
+trap cleanup EXIT
 
 build() {
   if [[ ! "$upstream_url" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/?$ ]]; then
@@ -29,10 +37,10 @@ build() {
   fi
   unset RUSTUP_HOME RUSTUP_TOOLCHAIN CARGO_HOME RUSTC RUSTDOC RUSTFLAGS || true
 
-  local work_dir source_dir
+  # work_dir is global on purpose: an EXIT trap set inside this function would
+  # run after the function returned, when a `local` no longer exists, and
+  # `set -u` would abort the cleanup with "work_dir: unbound variable".
   work_dir="$(mktemp -d)"
-  trap 'rm -rf "$work_dir"' EXIT
-
   source_dir="$work_dir/source"
   echo "Cloning $upstream_url" >&2
   if ! git clone --depth 1 --quiet "$upstream_url" "$source_dir"; then

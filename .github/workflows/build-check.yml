@@ -77,4 +77,16 @@ jobs:
           sudo apt-get install -y -qq devscripts equivs dpkg-dev
 
       - name: Build the binary package
-        run: ./scripts/build-deb.sh "${{ matrix.url }}" "$RUNNER_TEMP/debs"
+        run: |
+          slug="$(./scripts/log-file-name.sh "${{ matrix.url }}")"
+          echo "Build log: $RUNNER_TEMP/logs/$slug"
+          ./scripts/build-deb.sh "${{ matrix.url }}" "$RUNNER_TEMP/debs" "$RUNNER_TEMP/logs/$slug"
+
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/logs/*.log
+          if-no-files-found: warn
+          retention-days: 7
