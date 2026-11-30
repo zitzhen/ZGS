@@ -50,7 +50,18 @@ jobs:
           sudo apt-get install -y -qq devscripts equivs dpkg-dev
 
       - name: Build the binary package
-        run: ./scripts/build-deb.sh "${{ matrix.url }}" "$RUNNER_TEMP/debs"
+        run: |
+          # Derive a stable, filesystem-safe log name from the upstream URL so
+          # the published /log/<owner>-<repo>.log keeps a predictable path.
+          # The manifest parser already rejects anything that is not a plain
+          # https://github.com/<owner>/<repo>, but sanitise anyway so a name can
+          # never introduce a path separator or a stray character.
+          slug="${matrix.url#https://github.com/}"
+          slug="${slug%.git}"
+          slug="${slug%/}"
+          slug="${slug//\//-}"
+          slug="${slug//[^A-Za-z0-9._-]/-}"
+          ./scripts/build-deb.sh "$matrix.url" "$RUNNER_TEMP/debs" "$RUNNER_TEMP/logs/$slug.log"
 
       - name: Upload the binary package
         uses: actions/upload-artifact@v4
@@ -59,6 +70,16 @@ jobs:
           path: ${{ runner.temp }}/debs/*.deb
           if-no-files-found: error
           retention-days: 1
+
+      - name: Upload the build log
+        # Runs even when the build failed, so a broken package still leaves a log.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
 
   publish:
     name: Sign and publish to R2
@@ -128,3 +149,66 @@ jobs:
             --cache-control 'no-cache, max-age=60'
 
           echo "Repository published to $APT_REPO_URL"
+
+  publish-logs:
+    name: Publish build logs to R2
+    # Runs even if one of the builds failed: a log for a broken package is worth
+    # more than a log for a working one. It is skipped only when the matrix
+    # itself could not be parsed.
+    needs: [prepare, build]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download build logs
+        # With fail-fast disabled a matrix entry can fail before it writes a log,
+        # and download-artifact errors when nothing matches the pattern; the
+        # staging step below tolerates an empty result.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/logs
+          pattern: build-log-*
+          merge-multiple: true
+
+      - name: Stage the log tree
+        run: |
+          mkdir -p "$RUNNER_TEMP/logtree/log"
+          ./scripts/collect-logs.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/logtree"
+          ./scripts/generate-index.sh "$RUNNER_TEMP/logtree" \
+            "ZGS · Build logs · Generated $(date -u '+%Y-%m-%d %H:%M UTC')"
+          # The staging root's own index.html must never reach the bucket: it would
+          # overwrite the apt repository's root listing. Only log/ is uploaded.
+          rm -f "$RUNNER_TEMP/logtree/index.html"
+
+      - name: Sync the logs to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          : "${AWS_ACCESS_KEY_ID:?AWS_ACCESS_KEY_ID is required}"
+          : "${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY is required}"
+          : "${R2_ACCOUNT_ID:?R2_ACCOUNT_ID is required}"
+          : "${R2_BUCKET:?R2_BUCKET is required}"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+          # Logs are plain text; without an explicit type browsers download them.
+          # They are also overwritten on every run, so keep them uncached.
+          aws s3 sync "$RUNNER_TEMP/logtree/log" "s3://${R2_BUCKET}/log" \
+            --endpoint-url "$endpoint" --region auto --no-progress \
+            --exclude '*index.html' \
+            --content-type 'text/plain; charset=utf-8' \
+            --cache-control 'no-cache, max-age=60'
+
+          aws s3 sync "$RUNNER_TEMP/logtree/log" "s3://${R2_BUCKET}/log" \
+            --endpoint-url "$endpoint" --region auto --no-progress \
+            --exclude '*' --include '*index.html' \
+            --content-type 'text/html; charset=utf-8' \
+            --cache-control 'no-cache, max-age=60'
+
+          echo "Build logs published under /log/"
