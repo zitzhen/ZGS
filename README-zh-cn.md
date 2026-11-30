@@ -29,9 +29,11 @@ GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
 4. 使用 GPG 私钥对 `InRelease` / `Release.gpg` 签名，并导出公钥；
 5. 为仓库根目录和每一层子目录生成可浏览的 `index.html`，让
    <https://apt-general.zitzhen.cn> 能像 Apache 目录列表一样在浏览器里直接翻阅；
-6. 通过 `aws s3 sync` 把仓库同步到 Cloudflare R2 供 `apt` 拉取。其中 `index.html`
-   会单独上传并带上 `text/html` MIME 类型与较短的 `max-age`，确保浏览器渲染而不是
-   直接下载，同时目录内容保持较新。
+6. 把每个包的构建日志写到 `/log/<owner>-<repo>.log`，与软件包一起发布
+   （详见[构建日志](#构建日志)）；
+7. 通过 `aws s3 sync` 把仓库同步到 Cloudflare R2 供 `apt` 拉取。其中 `index.html`
+   会单独上传并带上 `text/html` MIME 类型，日志带上 `text/plain`，两者都使用较短的
+   `max-age`，确保浏览器渲染而不是直接下载，同时目录内容保持较新。
 
 ## 仓库布局
 
@@ -43,6 +45,7 @@ ZGS/
 │   ├── diff-software-list.sh    # 计算相对某个基线新增的仓库
 │   ├── build-deb.sh             # 从上游仓库构建 amd64 .deb
 │   ├── publish-repo.sh          # 组装、签名并导出 apt 元数据
+│   ├── collect-logs.sh          # 把构建日志收进待发布的 /log/ 目录
 │   └── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
 ├── .github/workflows/           # 构建检查与发布 CI
 ├── .githooks/                   # DCO 签名的版本化 Git 钩子
@@ -75,8 +78,8 @@ sudo apt-get install <package-name>
 ### 浏览仓库内容
 
 用浏览器打开 <https://apt-general.zitzhen.cn>：根目录和每一层子目录
-（`pool/`、`dists/stable/` 等）都有生成的 `index.html`，列出文件名、大小和修改时间，
-可以直接点进去下载 `.deb`。
+（`pool/`、`dists/stable/`、`log/` 等）都有生成的 `index.html`，列出文件名、大小和
+修改时间，可以直接点进去下载 `.deb` 或查看构建日志。
 
 ### 本地构建与校验
 
@@ -89,9 +92,28 @@ sudo apt-get install -y git devscripts equivs dpkg-dev gnupg apt-utils
 # 校验清单
 ./scripts/parse-software-list.sh Software.list
 
-# 试构建某个上游仓库
-./scripts/build-deb.sh https://github.com/zitzhen/patchsplit /tmp/debs
+# 试构建某个上游仓库（日志路径可选）
+./scripts/build-deb.sh https://github.com/zitzhen/patchsplit /tmp/debs /tmp/logs/patchsplit.log
 ```
+
+## 构建日志
+
+每个包的构建过程都会完整写入日志，以纯文本形式发布在 `/log/` 下：
+
+```
+https://apt-general.zitzhen.cn/log/
+https://apt-general.zitzhen.cn/log/zitzhen-patchsplit.log
+```
+
+- 文件名规则为 `<owner>-<repo>.log`，由 `Software.list` 中的 URL 推导
+  （`https://github.com/zitzhen/patchsplit` → `zitzhen-patchsplit.log`）。
+- 日志开头记录上游地址、开始时间、runner 与 commit，结尾记录结束时间与构建退出码，
+  因此构建失败时无需打开 Actions 页面即可定位原因。
+- `scripts/build-deb.sh` 的第三个参数是可选的日志路径；不传则不写日志，行为与之前
+  完全一致。
+- 日志由独立的 `publish-logs` job 发布，即使某个包构建失败也会执行，所以坏包同样会
+  留下日志。日志先作为 artifact 保存 14 天，随后同步到 R2。
+- 日志在每次发布时覆盖，并以 `Cache-Control: no-cache` 提供。
 
 ## 添加软件
 

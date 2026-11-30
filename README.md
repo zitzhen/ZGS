@@ -39,10 +39,12 @@ directory. A manually triggered GitHub Actions workflow:
 5. Generates a browsable `index.html` for the repository root and every
    subdirectory, so <https://apt-general.zitzhen.cn> can be explored in a
    browser like an Apache directory listing;
-6. Syncs the repository to Cloudflare R2 via `aws s3 sync` for `apt` to fetch.
+6. Writes the log of every package build to `/log/<owner>-<repo>.log` and
+   publishes it next to the packages (see [Build logs](#build-logs));
+7. Syncs the repository to Cloudflare R2 via `aws s3 sync` for `apt` to fetch.
    The `index.html` files are uploaded separately with a `text/html` content
-   type and a short `max-age`, so browsers render them instead of downloading
-   them.
+   type, the logs with `text/plain`, and both with a short `max-age`, so
+   browsers render them instead of downloading them.
 
 ## Repository layout
 
@@ -54,6 +56,7 @@ ZGS/
 │   ├── diff-software-list.sh    # Computes repositories newly added since a base revision
 │   ├── build-deb.sh             # Builds an amd64 .deb from an upstream repository
 │   ├── publish-repo.sh          # Assembles, signs, and exports the apt metadata
+│   ├── collect-logs.sh          # Copies build logs into the staged /log/ directory
 │   └── generate-index.sh        # Writes browsable index.html files for the tree
 ├── .github/workflows/           # Build-check and publish CI
 ├── .githooks/                   # Versioned Git hooks for DCO sign-off
@@ -87,8 +90,8 @@ sudo apt-get install <package-name>
 ### Browse the repository
 
 Open <https://apt-general.zitzhen.cn> in a browser: the root and every
-subdirectory (`pool/`, `dists/stable/`, ...) expose a generated `index.html`
-that lists files and folders with sizes and modification times.
+subdirectory (`pool/`, `dists/stable/`, `log/`, ...) expose a generated
+`index.html` that lists files and folders with sizes and modification times.
 
 ### Build and validate locally
 
@@ -102,9 +105,34 @@ sudo apt-get install -y git devscripts equivs dpkg-dev gnupg apt-utils
 # Validate the manifest
 ./scripts/parse-software-list.sh Software.list
 
-# Try building a specific upstream repository
-./scripts/build-deb.sh https://github.com/zitzhen/patchsplit /tmp/debs
+# Try building a specific upstream repository (log is optional)
+./scripts/build-deb.sh https://github.com/zitzhen/patchsplit /tmp/debs /tmp/logs/patchsplit.log
 ```
+
+## Build logs
+
+Every package build writes its complete output to a log file, published in
+plain text under `/log/`:
+
+```
+https://apt-general.zitzhen.cn/log/
+https://apt-general.zitzhen.cn/log/zitzhen-patchsplit.log
+```
+
+- The file name is `<owner>-<repo>.log`, derived from the `Software.list` URL
+  (`https://github.com/zitzhen/patchsplit` → `zitzhen-patchsplit.log`).
+- Each log starts with the upstream URL, start time, runner and commit, and ends
+  with the finish time and the build's exit status, so a failed build is
+  diagnosable without opening the Actions run.
+- `scripts/build-deb.sh` takes an optional third argument for the log path. When
+  it is omitted, nothing is written; the build behaves exactly as before.
+- The logs are published by a separate `publish-logs` job that runs even when a
+  build failed, so a broken package still leaves its log behind. Logs are capped
+  by the workflow's 14-day artifact retention before being synced.
+- Logs are overwritten on every publish run and are served with
+  `Cache-Control: no-cache`.
+- Logs are public. Never let a build print secrets (tokens, credentials) into
+  them; the workflow only publishes what the build itself wrote.
 
 ## Adding software
 
