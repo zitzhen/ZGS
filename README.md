@@ -36,7 +36,13 @@ directory. A manually triggered GitHub Actions workflow:
    `dpkg-scanpackages` / `apt-ftparchive`;
 4. Signs `InRelease` / `Release.gpg` with the GPG private key and exports the
    public key;
-5. Syncs the repository to Cloudflare R2 via `aws s3 sync` for `apt` to fetch.
+5. Generates a browsable `index.html` for the repository root and every
+   subdirectory, so <https://apt-general.zitzhen.cn> can be explored in a
+   browser like an Apache directory listing;
+6. Syncs the repository to Cloudflare R2 via `aws s3 sync` for `apt` to fetch.
+   The `index.html` files are uploaded separately with a `text/html` content
+   type and a short `max-age`, so browsers render them instead of downloading
+   them.
 
 ## Repository layout
 
@@ -47,7 +53,8 @@ ZGS/
 │   ├── parse-software-list.sh   # Parses the manifest, emits the build-matrix JSON
 │   ├── diff-software-list.sh    # Computes repositories newly added since a base revision
 │   ├── build-deb.sh             # Builds an amd64 .deb from an upstream repository
-│   └── publish-repo.sh          # Assembles, signs, and exports the apt metadata
+│   ├── publish-repo.sh          # Assembles, signs, and exports the apt metadata
+│   └── generate-index.sh        # Writes browsable index.html files for the tree
 ├── .github/workflows/           # Build-check and publish CI
 ├── .githooks/                   # Versioned Git hooks for DCO sign-off
 ├── CONTRIBUTING.md              # Contribution guide
@@ -76,6 +83,12 @@ sudo apt-get install <package-name>
 
 > The repository currently publishes packages for the `amd64` architecture,
 > the `stable` suite, and the `main` component only.
+
+### Browse the repository
+
+Open <https://apt-general.zitzhen.cn> in a browser: the root and every
+subdirectory (`pool/`, `dists/stable/`, ...) expose a generated `index.html`
+that lists files and folders with sizes and modification times.
 
 ### Build and validate locally
 

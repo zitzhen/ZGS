@@ -97,6 +97,15 @@ To test publishing metadata end to end you need a signing key available to GPG;
 `scripts/publish-repo.sh` expects an artifacts directory, an output directory,
 and a key ID. Do not export or commit the repository's private signing key.
 
+`scripts/publish-repo.sh` also calls `scripts/generate-index.sh`, which walks the
+staged tree and writes one `index.html` per directory. It only needs Bash and the
+ordinary coreutils (`find`, `sort`, `date`), so you can exercise it against any
+directory without packaging anything:
+
+```bash
+scripts/generate-index.sh /path/to/staged/repo
+```
+
 ## Commit and pull request guidelines
 
 - Keep each pull request focused on one logical change.
