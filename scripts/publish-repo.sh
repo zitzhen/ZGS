@@ -66,12 +66,12 @@ echo "Generating Release metadata" >&2
   cd "$publish_root"
   apt-ftparchive \
     -o "APT::FTPArchive::Release::Origin=ZIT Studio" \
-    -o "APT::FTPArchive::Release::Label=zhento-Software-Source" \
+    -o "APT::FTPArchive::Release::Label=ZGS" \
     -o "APT::FTPArchive::Release::Suite=$suite" \
     -o "APT::FTPArchive::Release::Codename=$suite" \
     -o "APT::FTPArchive::Release::Architectures=$arch" \
     -o "APT::FTPArchive::Release::Components=$component" \
-    -o "APT::FTPArchive::Release::Description=zhento-Software-Source packages" \
+    -o "APT::FTPArchive::Release::Description=ZGS packages" \
     release "dists/$suite" > "$tmp_dir/Release"
 )
 cp "$tmp_dir/Release" "$dists_dir/Release"

@@ -1,4 +1,4 @@
-# Contributing to ZSSG
+# Contributing to ZGS
 
 Thanks for your interest in improving this project. This repository is the source
 of truth for the apt repository published at `https://apt-general.zitzhen.cn`. It lists
