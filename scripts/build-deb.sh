@@ -16,8 +16,16 @@ work_dir=""
 
 # Clean up the scratch directory however the script ends. work_dir is global and
 # may be empty when the build fails before it is created.
+#
+# `return 0` is load-bearing: an EXIT trap's exit status replaces the status the
+# script was about to report. With a bare `[[ ... ]] && rm -rf ...` the last
+# command's status leaked out of the trap, so a successful build that happened to
+# leave work_dir empty exited 1, and every green build was reported as failed.
 cleanup() {
-  [[ -n "${work_dir:-}" ]] && rm -rf "$work_dir"
+  if [[ -n "${work_dir:-}" ]]; then
+    rm -rf "$work_dir"
+  fi
+  return 0
 }
 trap cleanup EXIT
 

@@ -42,6 +42,11 @@ jobs:
           ! ./scripts/log-file-name.sh https://example.com/a/b 2>/dev/null
           ! ./scripts/log-file-name.sh https://github.com/onlyowner 2>/dev/null
 
+      - name: Test build-deb.sh exit statuses
+        # A cleanup trap that ends on a failing test used to turn successful
+        # builds into exit 1, which skipped publish on every run.
+        run: ./scripts/test-build-deb-exit-status.sh
+
       - name: Check build-deb.sh survives a failing build
         # A failing build must still leave a usable log and must not abort the
         # cleanup with "unbound variable" (that regressed once).
