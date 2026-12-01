@@ -172,6 +172,81 @@ jobs:
           ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 /tmp '' 2>/dev/null
           ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 /nonexistent-checkout tok 2>/dev/null
 
+      - name: Test the release uploads assets before publishing
+        # The log repository has immutable releases: GitHub rejects asset uploads
+        # to a published release with 422 "Cannot upload assets to an immutable
+        # release". Assets must therefore be attached while the release is still a
+        # draft, and the release published last.
+        run: |
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/repo/2026-12-01-1" "$tmp/bin"
+          printf 'a\n' > "$tmp/repo/2026-12-01-1/pkg.log"
+          printf 'b\n' > "$tmp/repo/2026-12-01-1/pkg2.log"
+
+          # Stub curl and record the order of the API calls it receives.
+          cat > "$tmp/bin/curl" <<'STUB'
+          #!/usr/bin/env bash
+          printf '%s\n' "$*" >> "$CURL_CALLS"
+          # Honor -o and -w the way the script calls curl for the publish request.
+          out=""
+          wfmt=""
+          prev=""
+          for arg in "$@"; do
+            [[ "$prev" == "-o" ]] && out="$arg"
+            [[ "$prev" == "-w" ]] && wfmt="$arg"
+            prev="$arg"
+          done
+          body='{}'
+          status="200"
+          case "$*" in
+            *"/releases/tags/"*) exit 22 ;;
+            *"-X POST"*"/releases"*) body='{"id": 555, "draft": true}' ;;
+            *"/assets?per_page"*) body='[]' ;;
+            *"uploads.github.com"*) body='{"id": 7}' ;;
+            *"-X PATCH"*) body='{"id": 555, "draft": false}' ;;
+          esac
+          if [[ -n "$out" ]]; then
+            printf '%s' "$body" > "$out"
+            [[ "$wfmt" == '%{http_code}' ]] && printf '%s' "$status"
+          else
+            printf '%s\n' "$body"
+          fi
+          STUB
+          chmod +x "$tmp/bin/curl"
+
+          export CURL_CALLS="$tmp/calls.log"
+          : > "$CURL_CALLS"
+          PATH="$tmp/bin:$PATH" ./scripts/publish-log-release.sh \
+            owner/repo 2026-12-01-1 "$tmp/repo" tok
+
+          # The draft release must be created before any asset upload.
+          create_line="$(grep -n 'api.github.com/repos/owner/repo/releases$' "$CURL_CALLS" \
+            | head -1 | cut -d: -f1)"
+          first_upload="$(grep -n 'uploads.github.com' "$CURL_CALLS" | head -1 | cut -d: -f1)"
+          test -n "$create_line"
+          test -n "$first_upload"
+          test "$create_line" -lt "$first_upload"
+
+          # Every asset is uploaded, and the publish request is the last call.
+          test "$(grep -c 'uploads.github.com' "$CURL_CALLS")" -eq 2
+          test "$(wc -l < "$CURL_CALLS")" -eq "$(grep -n '"draft": false' "$CURL_CALLS" \
+            | cut -d: -f1)"
+
+          # An already published release must be left alone, not patched.
+          cat > "$tmp/bin/curl" <<'STUB'
+          #!/usr/bin/env bash
+          printf '%s\n' "$*" >> "$CURL_CALLS"
+          case "$*" in
+            *"/releases/tags/"*) echo '{"id": 555, "draft": false, "immutable": true}' ;;
+            *) echo '{}' ;;
+          esac
+          STUB
+          chmod +x "$tmp/bin/curl"
+          : > "$CURL_CALLS"
+          PATH="$tmp/bin:$PATH" ./scripts/publish-log-release.sh \
+            owner/repo 2026-12-01-1 "$tmp/repo" tok
+          test "$(wc -l < "$CURL_CALLS")" -eq 1
+
       - name: Test the /log/ index does not clobber per-run indexes
         # stage-log-index.sh used to generate an "empty directory" index inside
         # every run directory and sync it over the real one, so published runs

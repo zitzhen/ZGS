@@ -145,7 +145,8 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 - 该仓库的 README 在每次发布时重建，内含全部已归档运行的索引（按时间倒序），
   并链接到每次运行的目录与发行版。
 - 会创建以运行目录命名的发行版（如 `2026-12-01-46640252167`），把该次运行的
-  日志文件作为发行版附件上传，无需 clone 即可下载。发行版直接发布，不标记草稿。
+  日志文件作为发行版附件上传，无需 clone 即可下载。发行版先以草稿创建、传完附件
+  后再正式发布：该仓库启用了不可变发行版，GitHub 会拒绝向已发布的发行版追加附件。
 - 提交者固定为 `zgs-software[bot]`
   （`363535165+zgs-software[bot]@users.noreply.github.com`），直接提交到 `main`。
 - 认证使用 `scripts/github-app-token.sh` 由 `APP_KEY` secret 生成的 GitHub App
