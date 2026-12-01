@@ -168,7 +168,9 @@ same `<date>-<run-id>/<owner>-<repo>.log` layout:
   archived runs, newest first, linking each run's directory and release.
 - A release named after the run (`2026-12-01-46640252167`) is created with the
   run's log files attached as assets, so a run can be downloaded without
-  cloning. Releases are published directly, not as drafts.
+  cloning. Each release starts as a draft, receives its assets, and is published
+  last: the repository has immutable releases enabled, and GitHub rejects asset
+  uploads to an already published release.
 - Commits are made on `main` as `zgs-software[bot]`
   (`363535165+zgs-software[bot]@users.noreply.github.com`).
 - Authentication uses a GitHub App installation token minted by
