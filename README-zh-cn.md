@@ -46,7 +46,9 @@ ZGS/
 │   ├── build-deb.sh             # 从上游仓库构建 amd64 .deb
 │   ├── publish-repo.sh          # 组装、签名并导出 apt 元数据
 │   ├── collect-logs.sh          # 把构建日志收进待发布的 /log/ 目录
-│   └── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
+│   ├── log-file-name.sh         # 由仓库 URL 推导发布用的日志文件名
+│   ├── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
+│   └── test-workflow-build-step.sh  # 在 bash 下执行 workflow 的 run 块
 ├── .github/workflows/           # 构建检查与发布 CI
 ├── .githooks/                   # DCO 签名的版本化 Git 钩子
 ├── CONTRIBUTING.md              # 贡献指南

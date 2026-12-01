@@ -93,6 +93,21 @@ Check shell syntax for any script you modify:
 bash -n scripts/*.sh .githooks/*
 ```
 
+If you change a `run:` block in a workflow, exercise it locally before pushing.
+GitHub substitutes `${{ ... }}` expressions and then hands the result to bash, so
+an expression that looks like shell syntax can compile in the YAML and still fail
+at run time — a `${matrix.url#...}` written inline once broke every build with
+`bad substitution`. `scripts/test-workflow-build-step.sh` extracts the build step
+from the workflow and runs it under bash for a given matrix URL:
+
+```bash
+./scripts/test-workflow-build-step.sh .github/workflows/publish-apt.yml \
+  https://github.com/zitzhen/patchsplit
+```
+
+The `Script checks` workflow runs this for every `Software.list` entry, so a
+mistake here fails the pull request instead of the next publish.
+
 To test publishing metadata end to end you need a signing key available to GPG;
 `scripts/publish-repo.sh` expects an artifacts directory, an output directory,
 and a key ID. Do not export or commit the repository's private signing key.

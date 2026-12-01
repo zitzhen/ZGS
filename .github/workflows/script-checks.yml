@@ -1,0 +1,69 @@
+name: Script checks
+
+on:
+  push:
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/**'
+      - 'Software.list'
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/**'
+      - 'Software.list'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Shell and workflow checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check shell syntax
+        run: bash -n scripts/*.sh .githooks/*
+
+      - name: Test the log name derivation
+        run: |
+          test "$(./scripts/log-file-name.sh https://github.com/zitzhen/patchsplit)" = \
+            "zitzhen-patchsplit.log"
+          test "$(./scripts/log-file-name.sh https://github.com/zitzhen/patchsplit.git)" = \
+            "zitzhen-patchsplit.log"
+          test "$(./scripts/log-file-name.sh https://github.com/zitzhen/patchsplit/)" = \
+            "zitzhen-patchsplit.log"
+          # Anything that is not a plain GitHub repo URL must be rejected.
+          ! ./scripts/log-file-name.sh https://example.com/a/b 2>/dev/null
+          ! ./scripts/log-file-name.sh https://github.com/onlyowner 2>/dev/null
+
+      - name: Check build-deb.sh survives a failing build
+        # A failing build must still leave a usable log and must not abort the
+        # cleanup with "unbound variable" (that regressed once).
+        run: |
+          tmp="$(mktemp -d)"
+          if ./scripts/build-deb.sh https://example.com/invalid "$tmp/debs" \
+               "$tmp/logs/x.log" >/dev/null 2>&1; then
+            echo "expected the invalid URL to fail" >&2
+            exit 1
+          fi
+          test -s "$tmp/logs/x.log"
+          grep -q '^exit     : 1$' "$tmp/logs/x.log"
+          ! grep -qi 'unbound variable' "$tmp/logs/x.log"
+
+      - name: Test the workflow build steps under bash
+        # Guards against shell mistakes in run: blocks that only surface when a
+        # real publish runs, such as ${matrix.url#...} failing with a bad
+        # substitution after GitHub has substituted the expression.
+        run: |
+          python3 -m pip install --quiet pyyaml
+          for entry in $(./scripts/parse-software-list.sh Software.list \
+            | python3 -c 'import json,sys; print(" ".join(i["url"] for i in json.load(sys.stdin)))'); do
+            echo "--- $entry"
+            ./scripts/test-workflow-build-step.sh .github/workflows/publish-apt.yml "$entry"
+          done
