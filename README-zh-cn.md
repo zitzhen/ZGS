@@ -113,8 +113,9 @@ https://apt-general.zitzhen.cn/log/zitzhen-patchsplit.log
   因此构建失败时无需打开 Actions 页面即可定位原因。
 - `scripts/build-deb.sh` 的第三个参数是可选的日志路径；不传则不写日志，行为与之前
   完全一致。
-- 日志由独立的 `publish-logs` job 发布，即使某个包构建失败也会执行，所以坏包同样会
-  留下日志。日志先作为 artifact 保存 14 天，随后同步到 R2。
+- 日志在 `publish-repo.sh` 生成索引**之前**就被放进仓库目录树，因此 `log/` 会和
+  `dists/`、`pool/` 一起出现在 <https://apt-general.zitzhen.cn> 的根目录列表里。
+  若在索引生成之后才放日志，`log/` 虽然能用 URL 直接访问，却不会出现在列表中。
 - 日志在每次发布时覆盖，并以 `Cache-Control: no-cache` 提供。
 
 ## 添加软件

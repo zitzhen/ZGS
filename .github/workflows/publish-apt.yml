@@ -98,6 +98,17 @@ jobs:
           path: ${{ runner.temp }}/packages
           merge-multiple: true
 
+      - name: Download build logs
+        # Logs are staged into the repository tree below so that the root index
+        # lists log/. Generating the index before the logs exist is why log/ was
+        # missing from the root listing even though the files were published.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/logs
+          pattern: build-log-*
+          merge-multiple: true
+
       - name: Import the signing key
         env:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
@@ -108,6 +119,14 @@ jobs:
           fi
           printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
           gpg --batch --list-secret-keys "$APT_GPG_KEY_ID"
+
+      - name: Stage build logs into the repository tree
+        # Must run before publish-repo.sh, which generates every index.html at the
+        # end by walking the staged tree. Staging the logs afterwards (as a
+        # separate job did) leaves log/ absent from the root listing.
+        run: |
+          mkdir -p "$RUNNER_TEMP/repo"
+          ./scripts/collect-logs.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/repo"
 
       - name: Generate and sign repository metadata
         env:
@@ -127,12 +146,13 @@ jobs:
           : "${R2_ACCOUNT_ID:?R2_ACCOUNT_ID is required}"
           : "${R2_BUCKET:?R2_BUCKET is required}"
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          # Exclude every generated index (fnmatch patterns match the path tail,
-          # so '*index.html' also covers nested directories); they are uploaded
-          # in the second pass below with an explicit content type.
+          # Three passes, each with the content type the objects need. Everything
+          # else syncs first; the generated indexes and the build logs are held
+          # back because .log has no registered MIME type and would otherwise be
+          # served as application/octet-stream and download instead of render.
           aws s3 sync "$RUNNER_TEMP/repo" "s3://${R2_BUCKET}" \
             --endpoint-url "$endpoint" --region auto --no-progress \
-            --exclude '*index.html'
+            --exclude '*index.html' --exclude 'log/*.log'
 
           # Upload the generated directory indexes separately so they get an
           # explicit MIME type; browsers then render them instead of downloading
@@ -143,67 +163,11 @@ jobs:
             --content-type 'text/html; charset=utf-8' \
             --cache-control 'no-cache, max-age=60'
 
-          echo "Repository published to $APT_REPO_URL"
-
-  publish-logs:
-    name: Publish build logs to R2
-    # Runs even if one of the builds failed: a log for a broken package is worth
-    # more than a log for a working one. It is skipped only when the matrix
-    # itself could not be parsed.
-    needs: [prepare, build]
-    if: always() && needs.prepare.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Download build logs
-        # With fail-fast disabled a matrix entry can fail before it writes a log,
-        # and download-artifact errors when nothing matches the pattern; the
-        # staging step below tolerates an empty result.
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          path: ${{ runner.temp }}/logs
-          pattern: build-log-*
-          merge-multiple: true
-
-      - name: Stage the log tree
-        run: |
-          mkdir -p "$RUNNER_TEMP/logtree/log"
-          ./scripts/collect-logs.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/logtree"
-          ./scripts/generate-index.sh "$RUNNER_TEMP/logtree" \
-            "ZGS · Build logs · Generated $(date -u '+%Y-%m-%d %H:%M UTC')"
-          # The staging root's own index.html must never reach the bucket: it would
-          # overwrite the apt repository's root listing. Only log/ is uploaded.
-          rm -f "$RUNNER_TEMP/logtree/index.html"
-
-      - name: Sync the logs to Cloudflare R2
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_REGION: auto
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: |
-          : "${AWS_ACCESS_KEY_ID:?AWS_ACCESS_KEY_ID is required}"
-          : "${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY is required}"
-          : "${R2_ACCOUNT_ID:?R2_ACCOUNT_ID is required}"
-          : "${R2_BUCKET:?R2_BUCKET is required}"
-          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-
-          # Logs are plain text; without an explicit type browsers download them.
-          # They are also overwritten on every run, so keep them uncached.
-          aws s3 sync "$RUNNER_TEMP/logtree/log" "s3://${R2_BUCKET}/log" \
+          # Build logs, plain text, uncached so a re-publish shows up immediately.
+          aws s3 sync "$RUNNER_TEMP/repo" "s3://${R2_BUCKET}" \
             --endpoint-url "$endpoint" --region auto --no-progress \
-            --exclude '*index.html' \
+            --exclude '*' --include 'log/*.log' \
             --content-type 'text/plain; charset=utf-8' \
             --cache-control 'no-cache, max-age=60'
 
-          aws s3 sync "$RUNNER_TEMP/logtree/log" "s3://${R2_BUCKET}/log" \
-            --endpoint-url "$endpoint" --region auto --no-progress \
-            --exclude '*' --include '*index.html' \
-            --content-type 'text/html; charset=utf-8' \
-            --cache-control 'no-cache, max-age=60'
-
-          echo "Build logs published under /log/"
+          echo "Repository published to $APT_REPO_URL"

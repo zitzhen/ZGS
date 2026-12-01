@@ -128,9 +128,11 @@ https://apt-general.zitzhen.cn/log/zitzhen-patchsplit.log
   diagnosable without opening the Actions run.
 - `scripts/build-deb.sh` takes an optional third argument for the log path. When
   it is omitted, nothing is written; the build behaves exactly as before.
-- The logs are published by a separate `publish-logs` job that runs even when a
-  build failed, so a broken package still leaves its log behind. Logs are capped
-  by the workflow's 14-day artifact retention before being synced.
+- The logs are staged into the repository tree before `publish-repo.sh`
+  generates the indexes, so `log/` appears in the root listing at
+  <https://apt-general.zitzhen.cn> alongside `dists/` and `pool/`. Staging them
+  after the index was generated left `log/` reachable by URL but missing from the
+  listing.
 - Logs are overwritten on every publish run and are served with
   `Cache-Control: no-cache`.
 - Logs are public. Never let a build print secrets (tokens, credentials) into
