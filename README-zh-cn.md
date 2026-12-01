@@ -22,7 +22,8 @@ ZGS 出现在 [zhento-Software-Source](https://github.com/zitzhen/zhento-Softwar
 仓库的核心是一个 `Software.list` 清单文件，每行列出一个包含 `debian/` 打包目录的上游
 GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
 
-1. 解析 `Software.list`，生成构建矩阵；
+1. 解析 `Software.list`，生成构建矩阵（可通过手动运行时的 `repositories` 输入
+   只构建指定的仓库，见[只构建指定的仓库](#只构建指定的仓库)）；
 2. 依次 clone 上游仓库，用 `mk-build-deps` 安装构建依赖，执行
    `dpkg-buildpackage -b -us -uc` 产出 `amd64` 二进制包；
 3. 用 `dpkg-scanpackages` / `apt-ftparchive` 生成 apt 索引与 `Release` 元数据；
@@ -43,6 +44,8 @@ ZGS/
 ├── Software.list                 # 上游软件清单（每行一个 GitHub 仓库 URL）
 ├── scripts/
 │   ├── parse-software-list.sh   # 解析清单，输出构建矩阵 JSON
+│   ├── select-software.sh       # 校验并应用可选的仓库过滤输入
+│   ├── merge-artifacts.sh       # 把已发布的包重新并入索引，避免被挤掉
 │   ├── diff-software-list.sh    # 计算相对某个基线新增的仓库
 │   ├── build-deb.sh             # 从上游仓库构建 amd64 .deb
 │   ├── publish-repo.sh          # 组装、签名并导出 apt 元数据
@@ -55,7 +58,8 @@ ZGS/
 │   ├── publish-log-release.sh   # 创建带日志附件的发行版
 │   ├── github-app-token.sh      # 生成 GitHub App 安装令牌
 │   ├── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
-│   └── test-workflow-build-step.sh  # 在 bash 下执行 workflow 的 run 块
+│   ├── test-workflow-build-step.sh  # 在 bash 下执行 workflow 的 run 块
+│   └── test-repository-filter.sh    # 测试仓库过滤输入与产物合并
 ├── .github/workflows/           # 构建检查与发布 CI
 ├── .githooks/                   # DCO 签名的版本化 Git 钩子
 ├── CONTRIBUTING.md              # 贡献指南
@@ -165,6 +169,32 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 - 空行与 `#` 开头的注释被忽略，行内 `#` 注释会被去除；
 - 重复 URL 会被忽略（并打印警告）；
 - 上游仓库**必须**包含有效的 `debian/` 目录，且能产出 `amd64` 的 `.deb`。
+
+## 只构建指定的仓库
+
+**Publish apt repository to R2** 工作流新增了一个可选的 `repositories` 输入，
+维护者可以只重建一个或几个包，而不必重建整个清单。留空即构建清单中的全部条目，
+与之前的行为完全一致。
+
+该输入是单行的仓库地址列表，用逗号分隔，例如：
+
+```
+https://github.com/zitzhen/patchsplit,https://github.com/zitzhen/GitTune
+```
+
+`scripts/select-software.sh` 会做如下校验：
+
+- 忽略首尾空格，末尾的 `.git` 或 `/` 会被归一化；因为是手工输入，也接受全角
+  逗号（`，`、`、`）和整体外层方括号；
+- 每个地址**必须已经在 `Software.list` 中列出**。清单里没有的地址（或根本不是
+  GitHub 仓库地址的输入）会让 `prepare` job 直接失败，**该次运行不会构建任何包**，
+  请先把仓库加入清单；
+- 构建矩阵按清单顺序排列，重复的地址只构建一次。
+
+发布行为不受过滤影响：`publish` job 会先从存储桶下载已发布的 `.deb`，与本次刚构建
+的包一起重新生成索引，同一个包只保留最新版本并且始终以本次构建的版本为准。因此
+只构建部分仓库**不会**把其它包从 apt 索引中挤掉。相关脚本为
+`scripts/merge-artifacts.sh`。
 
 ## 许可证与贡献
 

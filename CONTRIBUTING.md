@@ -73,6 +73,26 @@ Packages are not published by a pull request alone. After a change is merged, a
 maintainer runs the **Publish apt repository to R2** workflow manually from the
 Actions tab.
 
+That workflow takes an optional `repositories` input: a comma-separated list of
+repository URLs, which limits the run to those packages. Every URL must already
+be in `Software.list` — `scripts/select-software.sh` fails the run otherwise, and
+the run then builds nothing. Leaving the input empty builds the whole manifest.
+The publish job re-indexes the packages already in the bucket alongside the ones
+just built (`scripts/merge-artifacts.sh`), so a filtered run never drops another
+package from the apt index. Validate a filter locally before triggering a run:
+
+```bash
+# Every listed entry (the empty input)
+./scripts/select-software.sh Software.list
+
+# A subset; mixed or full-width separators are accepted and normalised
+./scripts/select-software.sh Software.list \
+  "https://github.com/zitzhen/patchsplit, https://github.com/zitzhen/GitTune"
+
+# Unlisted URLs fail on purpose
+./scripts/select-software.sh Software.list https://github.com/not/listed
+```
+
 ## Local validation
 
 Validate the manifest and, when changing the build pipeline, try a local build:
@@ -117,6 +137,15 @@ from the workflow and runs it under bash for a given matrix URL:
 
 The `Script checks` workflow runs this for every `Software.list` entry, so a
 mistake here fails the pull request instead of the next publish.
+
+The optional repository filter and the artifact merge have their own test suite,
+which also asserts the workflow wiring (the `repositories` input reaching
+`select-software.sh` through the environment rather than being spliced into the
+script):
+
+```bash
+./scripts/test-repository-filter.sh
+```
 
 To test publishing metadata end to end you need a signing key available to GPG;
 `scripts/publish-repo.sh` expects an artifacts directory, an output directory,

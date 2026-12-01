@@ -277,6 +277,12 @@ jobs:
         # builds into exit 1, which skipped publish on every run.
         run: ./scripts/test-build-deb-exit-status.sh
 
+      - name: Test the optional repository filter
+        # The workflow input is hand-typed, so it is validated: an unlisted URL
+        # must stop the run, and a filtered publish must still index the packages
+        # it did not rebuild.
+        run: ./scripts/test-repository-filter.sh
+
       - name: Check build-deb.sh survives a failing build
         # A failing build must still leave a usable log and must not abort the
         # cleanup with "unbound variable" (that regressed once).
