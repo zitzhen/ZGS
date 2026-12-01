@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# Build an index.html for /log/ that lists every run directory, including runs
-# from previous publishes.
+# Build the index.html for /log/ itself, listing every run directory, including
+# runs from previous publishes.
 #
 # publish-repo.sh generates its indexes from the staged tree, which only holds the
 # current run. Now that each run is archived under its own directory, that index
 # would hide every older run even though their files are still in the bucket, so
 # the /log/ listing is rebuilt from the directory names that actually exist.
+#
+# Only the top-level index.html is emitted. generate-index.sh walks a tree
+# recursively, so running it directly over a tree of empty <run-dir> directories
+# also produced an "empty directory" index inside each one; syncing that tree
+# overwrote the real per-run index.html that publish-repo.sh had generated, and
+# every run directory listed as "This directory is empty" even though its log
+# files were present.
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -22,28 +29,35 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 rm -rf "$output_dir"
 mkdir -p "$output_dir"
 
-if (( $# == 0 )); then
-  echo "Warning: no run directories supplied; writing an empty /log/ index" >&2
-  "$script_dir/generate-index.sh" "$output_dir" \
-    "ZGS · Build logs · Generated $(date -u '+%Y-%m-%d %H:%M UTC')"
-  exit 0
-fi
+# Build the listing in a scratch tree of empty directories, then keep only the
+# index generated for its root.
+scratch_dir="$(mktemp -d)"
+trap 'rm -rf "$scratch_dir"' EXIT
 
+valid_count=0
 for run_dir in "$@"; do
-  if [[ ! "$run_dir" =~ ^[A-Za-z0-9._-]+$ || "$run_dir" == "." || "$run_dir" == ".." ]]; then
+  [[ -z "$run_dir" ]] && continue
+  if [[ ! "$run_dir" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]+$ ]]; then
     echo "Warning: skipping unusable run directory name: $run_dir" >&2
     continue
   fi
-  mkdir -p "$output_dir/$run_dir"
-  # Name starts with the run date; use it for the listing timestamp so an old run
-  # does not appear to have been published just now.
+  mkdir -p "$scratch_dir/$run_dir"
+  # The name starts with the run date; use it for the listing timestamp so an old
+  # run does not appear to have been published just now.
   if [[ "$run_dir" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})- ]]; then
     touch -d "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} 00:00:00 UTC" \
-      "$output_dir/$run_dir" 2>/dev/null || true
+      "$scratch_dir/$run_dir" 2>/dev/null || true
   fi
+  valid_count=$((valid_count + 1))
 done
 
-"$script_dir/generate-index.sh" "$output_dir" \
-  "ZGS · Build logs · Generated $(date -u '+%Y-%m-%d %H:%M UTC')"
+if (( valid_count == 0 )); then
+  echo "Warning: no usable run directories supplied; writing an empty /log/ index" >&2
+fi
 
-echo "Generated a /log/ index covering $(($#)) run director(y|ies)" >&2
+"$script_dir/generate-index.sh" "$scratch_dir" \
+  "ZGS · Build logs · Generated $(date -u '+%Y-%m-%d %H:%M UTC')" >/dev/null
+
+cp "$scratch_dir/index.html" "$output_dir/index.html"
+
+echo "Generated the /log/ index covering $valid_count run director(ies)" >&2

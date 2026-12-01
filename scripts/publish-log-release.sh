@@ -7,17 +7,19 @@
 # workflow does not error out.
 set -euo pipefail
 
-if [[ $# -ne 3 ]]; then
-  echo "Usage: publish-log-release.sh <log-repo> <run-dir> <token>" >&2
+if [[ $# -ne 4 ]]; then
+  echo "Usage: publish-log-release.sh <log-repo> <run-dir> <checkout> <token>" >&2
   echo "  log-repo  owner/name of the log repository" >&2
   echo "  run-dir   the archived run directory, e.g. 2026-12-01-46640252167" >&2
+  echo "  checkout  path to the checked-out log repository holding run-dir" >&2
   echo "  token     GitHub App installation token" >&2
   exit 1
 fi
 
 repo="$1"
 run_dir="$2"
-token="$3"
+checkout="$3"
+token="$4"
 
 if [[ ! "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
   echo "Error: invalid repository slug: $repo" >&2
@@ -32,9 +34,15 @@ if [[ -z "$token" ]]; then
   exit 1
 fi
 
-script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-repo_dir="$(git -C "$script_dir" rev-parse --show-toplevel)"
-run_path="$repo_dir/$run_dir"
+# The checkout is passed in explicitly. Deriving it from this script's own
+# location used to resolve to the ZGS source repository in CI, not to the log
+# repository clone, so the run directory was never found and no release was made.
+if [[ ! -d "$checkout" ]]; then
+  echo "Error: log repository checkout not found: $checkout" >&2
+  exit 1
+fi
+
+run_path="$checkout/$run_dir"
 
 if [[ ! -d "$run_path" ]]; then
   echo "Error: run directory not found: $run_path" >&2
