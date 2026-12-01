@@ -234,3 +234,92 @@ jobs:
             --cache-control 'no-cache, max-age=60'
 
           echo "Repository published to $APT_REPO_URL"
+
+  publish-log-repo:
+    name: Mirror build logs to zitzhen/ZGS-build-log
+    # Archives the same logs into a dedicated repository as plain directories, one
+    # per run, and publishes a release named after the run with the log files as
+    # assets. It runs alongside the R2 publication: a failure here must not block
+    # the apt repository from being updated.
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      LOG_REPO: zitzhen/ZGS-build-log
+      APP_ID: '6008281'
+      APP_INSTALLATION_ID: '187856393'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # Do not leave the default GITHUB_TOKEN in .git/config: the push below
+          # must use the App token, and a persisted credential helper would
+          # otherwise take precedence and push with the wrong identity.
+          persist-credentials: false
+
+      - name: Download build logs
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/logs
+          pattern: build-log-*
+          merge-multiple: true
+
+      - name: Mint a GitHub App token
+        id: token
+        env:
+          APP_KEY: ${{ secrets.APP_KEY }}
+        run: |
+          token="$(./scripts/github-app-token.sh "$APP_ID" "$APP_INSTALLATION_ID")"
+          # Never echo the token; mask it so an incidental log line cannot leak it.
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the log repository
+        env:
+          TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          # The App token authenticates the push; the default GITHUB_TOKEN can
+          # only write to this repository, not to the log repository.
+          git clone --quiet \
+            "https://x-access-token:${TOKEN}@github.com/${LOG_REPO}.git" \
+            "$RUNNER_TEMP/logrepo"
+          # Drop the token from the remote URL so it cannot leak from .git/config
+          # or be captured by git output later in the job.
+          git -C "$RUNNER_TEMP/logrepo" remote set-url origin \
+            "https://github.com/${LOG_REPO}.git"
+
+      - name: Stage the run's logs and rebuild the index
+        id: stage
+        run: |
+          run_dir="$(./scripts/log-run-dir.sh "${{ github.run_started_at }}" "${{ github.run_id }}")"
+          echo "Run directory: $run_dir"
+          ./scripts/stage-log-repo.sh "$RUNNER_TEMP/logrepo" "$RUNNER_TEMP/logs" "$run_dir"
+          ./scripts/render-log-readme.sh "$RUNNER_TEMP/logrepo" "$LOG_REPO"
+          echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push to the log repository
+        env:
+          TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          cd "$RUNNER_TEMP/logrepo"
+          git config user.name 'zgs-software[bot]'
+          git config user.email '363535165+zgs-software[bot]@users.noreply.github.com'
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to commit: this run's logs are already archived"
+          else
+            git commit --quiet -m "logs: archive build logs for ${{ steps.stage.outputs.run_dir }}"
+            # Push with the App token supplied as an argument, not via a stored
+            # credential, so it never lands in .git/config.
+            git push --quiet \
+              "https://x-access-token:${TOKEN}@github.com/${LOG_REPO}.git" HEAD:main
+            echo "Pushed to $LOG_REPO main"
+          fi
+
+      - name: Publish the release for this run
+        env:
+          TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          ./scripts/publish-log-release.sh \
+            "$LOG_REPO" "${{ steps.stage.outputs.run_dir }}" "$TOKEN"

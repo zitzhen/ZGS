@@ -50,6 +50,10 @@ ZGS/
 │   ├── log-file-name.sh         # 由仓库 URL 推导发布用的日志文件名
 │   ├── log-run-dir.sh           # 推导单次运行的归档目录名
 │   ├── stage-log-index.sh       # 汇总所有运行目录重建 /log/ 索引
+│   ├── stage-log-repo.sh        # 把单次运行的日志放进日志仓库
+│   ├── render-log-readme.sh     # 重建日志仓库 README 索引
+│   ├── publish-log-release.sh   # 创建带日志附件的发行版
+│   ├── github-app-token.sh      # 生成 GitHub App 安装令牌
 │   ├── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
 │   └── test-workflow-build-step.sh  # 在 bash 下执行 workflow 的 run 块
 ├── .github/workflows/           # 构建检查与发布 CI
@@ -128,6 +132,21 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 - 同步**不使用** `--delete`，所以归档新日志不会删除旧日志；清理需要手动决定。
 - 日志是公开内容，并以 `Cache-Control: no-cache` 提供。切勿让构建把密钥、令牌等
   敏感信息打进日志——工作流只会发布构建自己写出的内容。
+
+### 日志仓库镜像
+
+每次发布还会把相同的日志镜像到
+[zitzhen/ZGS-build-log](https://github.com/zitzhen/ZGS-build-log)，目录结构一致
+（`<日期>-<runID>/<owner>-<repo>.log`）：
+
+- 该仓库的 README 在每次发布时重建，内含全部已归档运行的索引（按时间倒序），
+  并链接到每次运行的目录与发行版。
+- 会创建以运行目录命名的发行版（如 `2026-12-01-46640252167`），把该次运行的
+  日志文件作为发行版附件上传，无需 clone 即可下载。发行版直接发布，不标记草稿。
+- 提交者固定为 `zgs-software[bot]`
+  （`363535165+zgs-software[bot]@users.noreply.github.com`），直接提交到 `main`。
+- 认证使用 `scripts/github-app-token.sh` 由 `APP_KEY` secret 生成的 GitHub App
+  安装令牌，不涉及长期个人令牌。该 job 与 R2 发布并行，即使失败也不影响 apt 发布。
 
 ## 添加软件
 

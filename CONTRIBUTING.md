@@ -146,6 +146,19 @@ directory present in the bucket, so older runs stay browsable after a new publis
 adds another directory. The sync never passes `--delete`; pruning old runs is a
 manual decision, so do not assume logs disappear on their own.
 
+The same logs are mirrored into `zitzhen/ZGS-build-log` by the `publish-log-repo`
+job: `scripts/stage-log-repo.sh` adds the run directory,
+`scripts/render-log-readme.sh` rebuilds that repository's README index, and
+`scripts/publish-log-release.sh` publishes a release named after the run with the
+log files as assets. Commits are attributed to `zgs-software[bot]` and pushed
+straight to `main`.
+
+Authentication comes from a GitHub App, not a personal access token. The app id
+and installation id are set in the workflow, and the private key is the `APP_KEY`
+secret, read only by `scripts/github-app-token.sh`. The token it mints is masked
+in the logs and never written to `.git/config`. Keep it that way: do not replace
+this with a long-lived token, and do not commit a key or a token.
+
 `scripts/publish-repo.sh` also calls `scripts/generate-index.sh`, which walks the
 staged tree and writes one `index.html` per directory. It only needs Bash and the
 ordinary coreutils (`find`, `sort`, `date`), so you can exercise it against any

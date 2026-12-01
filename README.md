@@ -61,6 +61,10 @@ ZGS/
 │   ├── log-file-name.sh         # Derives the published log name from a repo URL
 │   ├── log-run-dir.sh           # Derives the per-run archive directory name
 │   ├── stage-log-index.sh       # Rebuilds /log/ from all run directories
+│   ├── stage-log-repo.sh        # Stages a run's logs into the log repository
+│   ├── render-log-readme.sh     # Rebuilds the log repository README index
+│   ├── publish-log-release.sh   # Publishes a release with the run's logs
+│   ├── github-app-token.sh      # Mints a GitHub App installation token
 │   ├── generate-index.sh        # Writes browsable index.html files for the tree
 │   └── test-workflow-build-step.sh  # Runs a workflow run: block under bash
 ├── .github/workflows/           # Build-check and publish CI
@@ -149,6 +153,24 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 - Logs are public and served with `Cache-Control: no-cache`. Never let a build
   print secrets (tokens, credentials) into them; the workflow only publishes
   what the build itself wrote.
+
+### Mirror in the log repository
+
+Every publish also mirrors the same logs into
+[zitzhen/ZGS-build-log](https://github.com/zitzhen/ZGS-build-log), which uses the
+same `<date>-<run-id>/<owner>-<repo>.log` layout:
+
+- The README there is regenerated on every publish and carries an index of all
+  archived runs, newest first, linking each run's directory and release.
+- A release named after the run (`2026-12-01-46640252167`) is created with the
+  run's log files attached as assets, so a run can be downloaded without
+  cloning. Releases are published directly, not as drafts.
+- Commits are made on `main` as `zgs-software[bot]`
+  (`363535165+zgs-software[bot]@users.noreply.github.com`).
+- Authentication uses a GitHub App installation token minted by
+  `scripts/github-app-token.sh` from the `APP_KEY` secret, so no long-lived
+  personal token is involved. The job runs alongside the R2 publication, so a
+  failure there never blocks an apt release.
 
 ## Adding software
 
