@@ -129,10 +129,12 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/           # one run
 https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 ```
 
-- The run directory is `<date>-<run-id>` (`2026-12-01-46640252167`), built from
-  the workflow's start date and its numeric run id by
-  `scripts/log-run-dir.sh`. Each run therefore gets a fresh directory and
-  nothing from an earlier run is replaced.
+- The run directory is `<date>-<run-id>` (`2026-12-01-46640252167`): the current
+  UTC date plus the numeric run id, produced by `scripts/log-run-dir.sh`. The date
+  is read from the clock inside the script rather than passed in from the
+  workflow, because a timestamp taken from an unknown `github` context field is
+  silently substituted with an empty string. Each run therefore gets a fresh
+  directory and nothing from an earlier run is replaced.
 - Inside a run directory the file name is `<owner>-<repo>.log`, derived from the
   `Software.list` URL (`https://github.com/zitzhen/patchsplit` →
   `zitzhen-patchsplit.log`).

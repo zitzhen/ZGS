@@ -30,6 +30,44 @@ jobs:
       - name: Check shell syntax
         run: bash -n scripts/*.sh .githooks/*
 
+      - name: Check the workflows only use real github context fields
+        # An unknown ${{ github.* }} field is not an error at run time: GitHub
+        # substitutes an empty string. That is how a non-existent run-start
+        # timestamp silently broke every publish, so the fields are checked here.
+        run: |
+          python3 - <<'PY'
+          import glob
+          import re
+          import sys
+
+          # Fields of the github context; extend only from the official docs.
+          valid = {
+              "action", "actor", "actor_id", "api_url", "base_ref", "env", "event",
+              "event_name", "graphql_url", "head_ref", "job", "path", "ref",
+              "ref_name", "ref_type", "repository", "repository_id",
+              "repository_owner", "retention_days", "run_attempt", "run_id",
+              "run_number", "secret_source", "server_url", "sha", "token",
+              "triggering_actor", "workflow", "workflow_ref", "workflow_sha",
+              "workspace",
+          }
+
+          bad = []
+          for path in sorted(glob.glob(".github/workflows/*.yml")):
+              text = open(path).read()
+              for match in re.finditer(r"\$\{\{\s*github\.([A-Za-z_][A-Za-z0-9_.]*)", text):
+                  field = match.group(1).split(".")[0]
+                  if field not in valid:
+                      bad.append(f"{path}: github.{match.group(1)}")
+
+          if bad:
+              print("Unknown github context fields:", file=sys.stderr)
+              for entry in bad:
+                  print("  " + entry, file=sys.stderr)
+              sys.exit(1)
+
+          print("All github context fields are valid")
+          PY
+
       - name: Test the log name derivation
         run: |
           test "$(./scripts/log-file-name.sh https://github.com/zitzhen/patchsplit)" = \
@@ -43,14 +81,26 @@ jobs:
           ! ./scripts/log-file-name.sh https://github.com/onlyowner 2>/dev/null
 
       - name: Test the run directory derivation
+        # The script must be callable with just a run id: the workflow passes no
+        # date, because the timestamp it used to pass came from a context field
+        # that does not exist and expanded to an empty string.
         run: |
-          test "$(./scripts/log-run-dir.sh 2026-12-01T11:50:08Z 46640252167)" = \
+          test "$(./scripts/log-run-dir.sh 46640252167 2026-12-01)" = \
             "2026-12-01-46640252167"
-          test "$(./scripts/log-run-dir.sh 2026-12-01T11:50:08+08:00 42)" = \
+          test "$(./scripts/log-run-dir.sh 42 2026-12-01T11:50:08Z)" = \
             "2026-12-01-42"
-          ! ./scripts/log-run-dir.sh not-a-date 42 2>/dev/null
+
+          # Only a run id: the date comes from the clock and must be today in UTC.
+          derived="$(./scripts/log-run-dir.sh 46640252167)"
+          test "$derived" = "$(date -u '+%Y-%m-%d')-46640252167"
+          ! ./scripts/log-run-dir.sh "" 2>/dev/null
           # The run id becomes a path component, so anything but digits is out.
-          ! ./scripts/log-run-dir.sh 2026-12-01T11:50:08Z ../../etc 2>/dev/null
+          ! ./scripts/log-run-dir.sh ../../etc 2>/dev/null
+          ! ./scripts/log-run-dir.sh abc 2>/dev/null
+          # Impossible calendar dates must not create directories either.
+          ! ./scripts/log-run-dir.sh 42 2026-13-99 2>/dev/null
+          ! ./scripts/log-run-dir.sh 42 2026-02-31 2>/dev/null
+          ./scripts/log-run-dir.sh 42 2024-02-29 >/dev/null   # leap day is valid
 
       - name: Test the archived log layout
         # Logs must land in log/<date>-<run-id>/, be listed from /log/ and stay

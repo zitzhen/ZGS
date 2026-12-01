@@ -130,8 +130,11 @@ jobs:
         id: stage
         run: |
           mkdir -p "$RUNNER_TEMP/repo"
-          # github.run_started_at is an ISO-8601 UTC timestamp for every trigger.
-          run_dir="$(./scripts/log-run-dir.sh "${{ github.run_started_at }}" "${{ github.run_id }}")"
+          # The date is computed inside the script. Do not pass a timestamp in
+          # from here: the run-start timestamp looks like a github context field
+          # but is only available from the REST API, so GitHub substituted an
+          # empty string and every publish failed with "invalid run start time:".
+          run_dir="$(./scripts/log-run-dir.sh "${{ github.run_id }}")"
           echo "Build log directory: /log/$run_dir/"
           ./scripts/collect-logs.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/repo" "$run_dir"
           echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
@@ -291,7 +294,8 @@ jobs:
       - name: Stage the run's logs and rebuild the index
         id: stage
         run: |
-          run_dir="$(./scripts/log-run-dir.sh "${{ github.run_started_at }}" "${{ github.run_id }}")"
+          # The date comes from the script itself; see the stage step above.
+          run_dir="$(./scripts/log-run-dir.sh "${{ github.run_id }}")"
           echo "Run directory: $run_dir"
           ./scripts/stage-log-repo.sh "$RUNNER_TEMP/logrepo" "$RUNNER_TEMP/logs" "$run_dir"
           ./scripts/render-log-readme.sh "$RUNNER_TEMP/logrepo" "$LOG_REPO"
