@@ -77,6 +77,47 @@ jobs:
           grep -q '2026-11-29-46000000000/' "$tmp/logindex/index.html"
           grep -q '2026-12-01-46640252167/' "$tmp/logindex/index.html"
 
+      - name: Test the log repository staging and index
+        # The log repository is a public, append-only archive: a new run must add
+        # a directory without dropping older ones from the README index.
+        run: |
+          tmp="$(mktemp -d)"
+          git init -q "$tmp/logrepo"
+          printf '# seed\n' > "$tmp/logrepo/README.md"
+
+          mkdir -p "$tmp/logs"
+          printf 'run a\n' > "$tmp/logs/zitzhen-patchsplit.log"
+          ./scripts/stage-log-repo.sh "$tmp/logrepo" "$tmp/logs" 2026-12-01-46640252167
+          test -f "$tmp/logrepo/2026-12-01-46640252167/zitzhen-patchsplit.log"
+
+          mkdir -p "$tmp/logs2"
+          printf 'run b\n' > "$tmp/logs2/zitzhen-GitTune.log"
+          ./scripts/stage-log-repo.sh "$tmp/logrepo" "$tmp/logs2" 2026-12-02-47000000000
+
+          ./scripts/render-log-readme.sh "$tmp/logrepo" zitzhen/ZGS-build-log
+          # The index must list both runs, newest first.
+          grep -q '2026-12-02-47000000000' "$tmp/logrepo/README.md"
+          grep -q '2026-12-01-46640252167' "$tmp/logrepo/README.md"
+          head -n 1 <(grep -o '2026-[0-9-]*' "$tmp/logrepo/README.md" | sort -u -r) \
+            | grep -q '2026-12-02-47000000000'
+
+          # Path traversal and malformed run directories must be rejected.
+          ! ./scripts/stage-log-repo.sh "$tmp/logrepo" "$tmp/logs" ../escape 2>/dev/null
+          ! ./scripts/stage-log-repo.sh "$tmp/logrepo" "$tmp/logs" latest 2>/dev/null
+
+      - name: Test the GitHub App token guard
+        # The token script must fail closed rather than emit an empty token.
+        run: |
+          ! env -u APP_KEY ./scripts/github-app-token.sh 6008281 187856393 2>/dev/null
+          ! APP_KEY=x ./scripts/github-app-token.sh not-a-number 187856393 2>/dev/null
+          ! APP_KEY=x ./scripts/github-app-token.sh 6008281 not-a-number 2>/dev/null
+
+      - name: Test the release script guards
+        run: |
+          ! ./scripts/publish-log-release.sh 'bad/slug/here' 2026-12-01-1 tok 2>/dev/null
+          ! ./scripts/publish-log-release.sh owner/repo not-a-run-dir tok 2>/dev/null
+          ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 '' 2>/dev/null
+
       - name: Test build-deb.sh exit statuses
         # A cleanup trap that ends on a failing test used to turn successful
         # builds into exit 1, which skipped publish on every run.
