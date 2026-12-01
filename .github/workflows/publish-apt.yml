@@ -325,5 +325,8 @@ jobs:
         env:
           TOKEN: ${{ steps.token.outputs.token }}
         run: |
+          # The checkout path is passed explicitly: the script cannot infer it
+          # from its own location, which resolves to this source repository.
           ./scripts/publish-log-release.sh \
-            "$LOG_REPO" "${{ steps.stage.outputs.run_dir }}" "$TOKEN"
+            "$LOG_REPO" "${{ steps.stage.outputs.run_dir }}" \
+            "$RUNNER_TEMP/logrepo" "$TOKEN"

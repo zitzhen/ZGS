@@ -130,6 +130,8 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
   `dists/`、`pool/` 一起出现在 <https://apt-general.zitzhen.cn> 的根目录列表里。
 - `/log/` 的列表页按 bucket 中实际存在的运行目录重建，因此历史运行同样可以浏览。
   重建使用带 delimiter 的 `list-objects-v2`，即使运行次数很多，开销依然很小。
+  重建只产出这一个 `index.html`：各运行目录的索引由 `publish-repo.sh` 生成，
+  重建列表时绝不能覆盖它们。
 - 同步**不使用** `--delete`，所以归档新日志不会删除旧日志；清理需要手动决定。
 - 日志是公开内容，并以 `Cache-Control: no-cache` 提供。切勿让构建把密钥、令牌等
   敏感信息打进日志——工作流只会发布构建自己写出的内容。

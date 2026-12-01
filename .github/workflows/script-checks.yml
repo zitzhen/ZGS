@@ -163,10 +163,39 @@ jobs:
           ! APP_KEY=x ./scripts/github-app-token.sh 6008281 not-a-number 2>/dev/null
 
       - name: Test the release script guards
+        # The checkout is an explicit argument. Inferring it from the script's own
+        # location resolved to the ZGS source repository in CI, so the run
+        # directory was never found and no release was ever published.
         run: |
-          ! ./scripts/publish-log-release.sh 'bad/slug/here' 2026-12-01-1 tok 2>/dev/null
-          ! ./scripts/publish-log-release.sh owner/repo not-a-run-dir tok 2>/dev/null
-          ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 '' 2>/dev/null
+          ! ./scripts/publish-log-release.sh 'bad/slug/here' 2026-12-01-1 /tmp tok 2>/dev/null
+          ! ./scripts/publish-log-release.sh owner/repo not-a-run-dir /tmp tok 2>/dev/null
+          ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 /tmp '' 2>/dev/null
+          ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 /nonexistent-checkout tok 2>/dev/null
+
+      - name: Test the /log/ index does not clobber per-run indexes
+        # stage-log-index.sh used to generate an "empty directory" index inside
+        # every run directory and sync it over the real one, so published runs
+        # listed as "This directory is empty" while their files were present.
+        run: |
+          tmp="$(mktemp -d)"
+
+          # Build a tree the way publish-repo.sh does, with a real per-run index.
+          mkdir -p "$tmp/repo/log/2026-12-01-46655100700"
+          printf 'log line\n' > "$tmp/repo/log/2026-12-01-46655100700/pkg.log"
+          ./scripts/generate-index.sh "$tmp/repo" test
+          grep -q 'pkg.log' "$tmp/repo/log/2026-12-01-46655100700/index.html"
+
+          # Rebuilding the /log/ index must emit only the top-level index.html.
+          ./scripts/stage-log-index.sh "$tmp/logindex" 2026-12-01-46655100700
+          test -f "$tmp/logindex/index.html"
+          test ! -e "$tmp/logindex/2026-12-01-46655100700/index.html"
+          ! grep -q 'This directory is empty' "$tmp/logindex/index.html"
+
+          # After applying it, the per-run index must still list its files.
+          cp -r "$tmp/logindex/." "$tmp/repo/log/"
+          grep -q 'pkg.log' "$tmp/repo/log/2026-12-01-46655100700/index.html"
+          ! grep -q 'This directory is empty' \
+            "$tmp/repo/log/2026-12-01-46655100700/index.html"
 
       - name: Test build-deb.sh exit statuses
         # A cleanup trap that ends on a failing test used to turn successful

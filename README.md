@@ -150,6 +150,8 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 - The `/log/` listing is rebuilt from the run directories that actually exist in
   the bucket, so older runs stay browsable. It is done with a delimiter-based
   `list-objects-v2`, which keeps the listing cheap however many runs accumulate.
+  Only that one `index.html` is regenerated: the per-run indexes come from
+  `publish-repo.sh`, and rebuilding the listing must never overwrite them.
 - Nothing is deleted from `/log/`: the sync runs without `--delete`, so
   archiving a new run never removes an old one. Pruning is a manual decision.
 - Logs are public and served with `Cache-Control: no-cache`. Never let a build
