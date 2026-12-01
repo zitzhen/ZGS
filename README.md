@@ -28,7 +28,9 @@ The repository is driven by a `Software.list` manifest file, with each line
 pointing to an upstream GitHub repository that contains a `debian/` packaging
 directory. A manually triggered GitHub Actions workflow:
 
-1. Parses `Software.list` and produces a build matrix;
+1. Parses `Software.list` and produces a build matrix, optionally narrowed to the
+   repositories given in the manual run's `repositories` input (see
+   [Building only selected repositories](#building-only-selected-repositories));
 2. Clones each upstream repository, installs its build dependencies with
    `mk-build-deps`, and runs `dpkg-buildpackage -b -us -uc` to produce `amd64`
    binary packages;
@@ -54,6 +56,8 @@ ZGS/
 ├── Software.list                 # Upstream software manifest (one GitHub repo URL per line)
 ├── scripts/
 │   ├── parse-software-list.sh   # Parses the manifest, emits the build-matrix JSON
+│   ├── select-software.sh       # Validates and applies the optional repository filter
+│   ├── merge-artifacts.sh       # Re-indexes published packages a filtered run skipped
 │   ├── diff-software-list.sh    # Computes repositories newly added since a base revision
 │   ├── build-deb.sh             # Builds an amd64 .deb from an upstream repository
 │   ├── publish-repo.sh          # Assembles, signs, and exports the apt metadata
@@ -66,7 +70,8 @@ ZGS/
 │   ├── publish-log-release.sh   # Publishes a release with the run's logs
 │   ├── github-app-token.sh      # Mints a GitHub App installation token
 │   ├── generate-index.sh        # Writes browsable index.html files for the tree
-│   └── test-workflow-build-step.sh  # Runs a workflow run: block under bash
+│   ├── test-workflow-build-step.sh  # Runs a workflow run: block under bash
+│   └── test-repository-filter.sh    # Tests the repository filter and artifact merge
 ├── .github/workflows/           # Build-check and publish CI
 ├── .githooks/                   # Versioned Git hooks for DCO sign-off
 ├── CONTRIBUTING.md              # Contribution guide
@@ -195,6 +200,36 @@ Manifest rules (enforced by `scripts/parse-software-list.sh`):
 - Duplicate URLs are ignored (a warning is printed);
 - The upstream repository **must** contain a valid `debian/` directory and
   produce an `amd64` `.deb`.
+
+## Building only selected repositories
+
+The **Publish apt repository to R2** workflow has an optional `repositories`
+input, so a maintainer can rebuild one or a few packages instead of the whole
+manifest. Leave it empty to build every entry, which is the previous behaviour.
+
+The input is a comma-separated list of repository URLs on a single line, for
+example:
+
+```
+https://github.com/zitzhen/patchsplit,https://github.com/zitzhen/GitTune
+```
+
+Rules enforced by `scripts/select-software.sh`:
+
+- Surrounding spaces are ignored, a trailing `.git` or `/` is normalized, and the
+  full-width comma `，` and the ideographic comma `、` are accepted, because the
+  field is typed by hand;
+- Every URL **must already be listed** in `Software.list`. A URL that is missing
+  from the manifest (or is not a GitHub repository URL at all) fails the
+  `prepare` job, so **no package is built** by that run. Add the repository to
+  the manifest first;
+- The matrix follows the manifest order, and repeated URLs are selected once.
+
+Publishing is unaffected by the filter: the `publish` job downloads the
+previously published `.deb` files from the bucket and re-indexes them together
+with the packages just built, keeping only the newest version of each package
+and always preferring the freshly built one. A filtered run therefore never
+removes another package from the apt index. See `scripts/merge-artifacts.sh`.
 
 ## License and contributing
 
