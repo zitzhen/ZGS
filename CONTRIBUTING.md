@@ -87,6 +87,16 @@ input. The build script clones the upstream repo, installs its build
 dependencies with `mk-build-deps` (which requires `sudo`), and runs
 `dpkg-buildpackage -b -us -uc`; it fails if no `amd64` package is produced.
 
+Scripts that install an `EXIT` trap must not let the trap's own status leak into
+the script's exit code: a trap that ends on a failing test (for example
+`[[ -n "$dir" ]] && rm -rf "$dir"`) replaces the status the script was reporting,
+so a successful run can exit 1. End cleanup traps with `return 0`, and cover both
+the success and failure paths:
+
+```bash
+./scripts/test-build-deb-exit-status.sh
+```
+
 Check shell syntax for any script you modify:
 
 ```bash
