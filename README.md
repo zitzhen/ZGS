@@ -44,7 +44,8 @@ directory. A manually triggered GitHub Actions workflow:
 7. Syncs the repository to Cloudflare R2 via `aws s3 sync` for `apt` to fetch.
    The `index.html` files are uploaded separately with a `text/html` content
    type, the logs with `text/plain`, and both with a short `max-age`, so
-   browsers render them instead of downloading them.
+   browsers render them instead of downloading them. Build logs are archived
+   per run under `log/<date>-<run-id>/` and are never pruned automatically.
 
 ## Repository layout
 
@@ -56,8 +57,10 @@ ZGS/
 │   ├── diff-software-list.sh    # Computes repositories newly added since a base revision
 │   ├── build-deb.sh             # Builds an amd64 .deb from an upstream repository
 │   ├── publish-repo.sh          # Assembles, signs, and exports the apt metadata
-│   ├── collect-logs.sh          # Copies build logs into the staged /log/ directory
+│   ├── collect-logs.sh          # Copies build logs into /log/<run-dir>/ in the tree
 │   ├── log-file-name.sh         # Derives the published log name from a repo URL
+│   ├── log-run-dir.sh           # Derives the per-run archive directory name
+│   ├── stage-log-index.sh       # Rebuilds /log/ from all run directories
 │   ├── generate-index.sh        # Writes browsable index.html files for the tree
 │   └── test-workflow-build-step.sh  # Runs a workflow run: block under bash
 ├── .github/workflows/           # Build-check and publish CI
@@ -113,30 +116,39 @@ sudo apt-get install -y git devscripts equivs dpkg-dev gnupg apt-utils
 
 ## Build logs
 
-Every package build writes its complete output to a log file, published in
-plain text under `/log/`:
+Every publish run archives the build log of each package into its own directory,
+so past runs are kept instead of being overwritten:
 
 ```
-https://apt-general.zitzhen.cn/log/
-https://apt-general.zitzhen.cn/log/zitzhen-patchsplit.log
+https://apt-general.zitzhen.cn/log/                                  # every run
+https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/           # one run
+https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 ```
 
-- The file name is `<owner>-<repo>.log`, derived from the `Software.list` URL
-  (`https://github.com/zitzhen/patchsplit` → `zitzhen-patchsplit.log`).
+- The run directory is `<date>-<run-id>` (`2026-12-01-46640252167`), built from
+  the workflow's start date and its numeric run id by
+  `scripts/log-run-dir.sh`. Each run therefore gets a fresh directory and
+  nothing from an earlier run is replaced.
+- Inside a run directory the file name is `<owner>-<repo>.log`, derived from the
+  `Software.list` URL (`https://github.com/zitzhen/patchsplit` →
+  `zitzhen-patchsplit.log`).
 - Each log starts with the upstream URL, start time, runner and commit, and ends
   with the finish time and the build's exit status, so a failed build is
-  diagnosable without opening the Actions run.
+  diagnosable without opening the Actions run. The `run` line links straight
+  back to the workflow run that produced it.
 - `scripts/build-deb.sh` takes an optional third argument for the log path. When
   it is omitted, nothing is written; the build behaves exactly as before.
 - The logs are staged into the repository tree before `publish-repo.sh`
   generates the indexes, so `log/` appears in the root listing at
-  <https://apt-general.zitzhen.cn> alongside `dists/` and `pool/`. Staging them
-  after the index was generated left `log/` reachable by URL but missing from the
-  listing.
-- Logs are overwritten on every publish run and are served with
-  `Cache-Control: no-cache`.
-- Logs are public. Never let a build print secrets (tokens, credentials) into
-  them; the workflow only publishes what the build itself wrote.
+  <https://apt-general.zitzhen.cn> alongside `dists/` and `pool/`.
+- The `/log/` listing is rebuilt from the run directories that actually exist in
+  the bucket, so older runs stay browsable. It is done with a delimiter-based
+  `list-objects-v2`, which keeps the listing cheap however many runs accumulate.
+- Nothing is deleted from `/log/`: the sync runs without `--delete`, so
+  archiving a new run never removes an old one. Pruning is a manual decision.
+- Logs are public and served with `Cache-Control: no-cache`. Never let a build
+  print secrets (tokens, credentials) into them; the workflow only publishes
+  what the build itself wrote.
 
 ## Adding software
 

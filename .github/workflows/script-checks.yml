@@ -42,6 +42,41 @@ jobs:
           ! ./scripts/log-file-name.sh https://example.com/a/b 2>/dev/null
           ! ./scripts/log-file-name.sh https://github.com/onlyowner 2>/dev/null
 
+      - name: Test the run directory derivation
+        run: |
+          test "$(./scripts/log-run-dir.sh 2026-12-01T11:50:08Z 46640252167)" = \
+            "2026-12-01-46640252167"
+          test "$(./scripts/log-run-dir.sh 2026-12-01T11:50:08+08:00 42)" = \
+            "2026-12-01-42"
+          ! ./scripts/log-run-dir.sh not-a-date 42 2>/dev/null
+          # The run id becomes a path component, so anything but digits is out.
+          ! ./scripts/log-run-dir.sh 2026-12-01T11:50:08Z ../../etc 2>/dev/null
+
+      - name: Test the archived log layout
+        # Logs must land in log/<date>-<run-id>/, be listed from /log/ and stay
+        # reachable, and older run directories must remain in the /log/ index.
+        run: |
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/logs" "$tmp/repo"
+          printf 'run a\n' > "$tmp/logs/zitzhen-patchsplit.log"
+
+          ./scripts/collect-logs.sh "$tmp/logs" "$tmp/repo" 2026-12-01-46640252167
+          test -f "$tmp/repo/log/2026-12-01-46640252167/zitzhen-patchsplit.log"
+          # A malformed run directory must be rejected, not nested somewhere else.
+          ! ./scripts/collect-logs.sh "$tmp/logs" "$tmp/repo" ../escape 2>/dev/null
+          ! ./scripts/collect-logs.sh "$tmp/logs" "$tmp/repo" "" 2>/dev/null
+
+          ./scripts/generate-index.sh "$tmp/repo" "test"
+          grep -q 'href="log/"' "$tmp/repo/index.html"
+          grep -q '2026-12-01-46640252167/' "$tmp/repo/log/index.html"
+          grep -q 'zitzhen-patchsplit.log' "$tmp/repo/log/2026-12-01-46640252167/index.html"
+
+          # The /log/ index rebuilt from the bucket must list past runs too.
+          ./scripts/stage-log-index.sh "$tmp/logindex" \
+            2026-11-29-46000000000 2026-12-01-46640252167
+          grep -q '2026-11-29-46000000000/' "$tmp/logindex/index.html"
+          grep -q '2026-12-01-46640252167/' "$tmp/logindex/index.html"
+
       - name: Test build-deb.sh exit statuses
         # A cleanup trap that ends on a failing test used to turn successful
         # builds into exit 1, which skipped publish on every run.

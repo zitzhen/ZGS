@@ -33,7 +33,8 @@ GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
    （详见[构建日志](#构建日志)）；
 7. 通过 `aws s3 sync` 把仓库同步到 Cloudflare R2 供 `apt` 拉取。其中 `index.html`
    会单独上传并带上 `text/html` MIME 类型，日志带上 `text/plain`，两者都使用较短的
-   `max-age`，确保浏览器渲染而不是直接下载，同时目录内容保持较新。
+   `max-age`，确保浏览器渲染而不是直接下载，同时目录内容保持较新。构建日志按
+   `log/<日期>-<runID>/` 归档，不会被自动清理。
 
 ## 仓库布局
 
@@ -45,8 +46,10 @@ ZGS/
 │   ├── diff-software-list.sh    # 计算相对某个基线新增的仓库
 │   ├── build-deb.sh             # 从上游仓库构建 amd64 .deb
 │   ├── publish-repo.sh          # 组装、签名并导出 apt 元数据
-│   ├── collect-logs.sh          # 把构建日志收进待发布的 /log/ 目录
+│   ├── collect-logs.sh          # 把构建日志收进 /log/<运行目录>/
 │   ├── log-file-name.sh         # 由仓库 URL 推导发布用的日志文件名
+│   ├── log-run-dir.sh           # 推导单次运行的归档目录名
+│   ├── stage-log-index.sh       # 汇总所有运行目录重建 /log/ 索引
 │   ├── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
 │   └── test-workflow-build-step.sh  # 在 bash 下执行 workflow 的 run 块
 ├── .github/workflows/           # 构建检查与发布 CI
@@ -100,23 +103,31 @@ sudo apt-get install -y git devscripts equivs dpkg-dev gnupg apt-utils
 
 ## 构建日志
 
-每个包的构建过程都会完整写入日志，以纯文本形式发布在 `/log/` 下：
+每次发布都会把各包的构建日志归档到独立目录，因此历史构建记录不会被覆盖：
 
 ```
-https://apt-general.zitzhen.cn/log/
-https://apt-general.zitzhen.cn/log/zitzhen-patchsplit.log
+https://apt-general.zitzhen.cn/log/                                  # 所有运行
+https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/           # 单次运行
+https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 ```
 
-- 文件名规则为 `<owner>-<repo>.log`，由 `Software.list` 中的 URL 推导
+- 运行目录名为 `<日期>-<runID>`（如 `2026-12-01-46640252167`），由工作流的开始日期
+  与数字运行 ID 通过 `scripts/log-run-dir.sh` 推导。每次运行都有独立目录，不会覆盖
+  上一次。
+- 目录内的文件名规则为 `<owner>-<repo>.log`，由 `Software.list` 中的 URL 推导
   （`https://github.com/zitzhen/patchsplit` → `zitzhen-patchsplit.log`）。
 - 日志开头记录上游地址、开始时间、runner 与 commit，结尾记录结束时间与构建退出码，
-  因此构建失败时无需打开 Actions 页面即可定位原因。
+  因此构建失败时无需打开 Actions 页面即可定位原因；其中的 `run` 行可直接跳回对应
+  的运行记录。
 - `scripts/build-deb.sh` 的第三个参数是可选的日志路径；不传则不写日志，行为与之前
   完全一致。
 - 日志在 `publish-repo.sh` 生成索引**之前**就被放进仓库目录树，因此 `log/` 会和
   `dists/`、`pool/` 一起出现在 <https://apt-general.zitzhen.cn> 的根目录列表里。
-  若在索引生成之后才放日志，`log/` 虽然能用 URL 直接访问，却不会出现在列表中。
-- 日志在每次发布时覆盖，并以 `Cache-Control: no-cache` 提供。
+- `/log/` 的列表页按 bucket 中实际存在的运行目录重建，因此历史运行同样可以浏览。
+  重建使用带 delimiter 的 `list-objects-v2`，即使运行次数很多，开销依然很小。
+- 同步**不使用** `--delete`，所以归档新日志不会删除旧日志；清理需要手动决定。
+- 日志是公开内容，并以 `Cache-Control: no-cache` 提供。切勿让构建把密钥、令牌等
+  敏感信息打进日志——工作流只会发布构建自己写出的内容。
 
 ## 添加软件
 

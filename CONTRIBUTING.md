@@ -129,12 +129,22 @@ argument, a log path, and mirrors the whole build into it:
 ./scripts/build-deb.sh https://github.com/zitzhen/patchsplit /tmp/debs /tmp/logs/patchsplit.log
 ```
 
-The publish workflow collects those logs with `scripts/collect-logs.sh` into the
-staged `/log/` directory, so they appear at
-`https://apt-general.zitzhen.cn/log/<owner>-<repo>.log`. That step runs even when
-a build fails, which is why the log is worth writing: it is the artifact that
-explains a broken package after the Actions run has expired. Treat logs as
-public content — never echo secrets, tokens, or credentials into a build.
+The publish workflow collects those logs with `scripts/collect-logs.sh` into a
+per-run directory, so they are published at
+`https://apt-general.zitzhen.cn/log/<date>-<run-id>/<owner>-<repo>.log` (for
+example `/log/2026-12-01-46640252167/zitzhen-patchsplit.log`). The directory name
+comes from `scripts/log-run-dir.sh`, and each run keeps its own copy rather than
+overwriting the previous one.
+
+That step runs even when a build fails, which is why the log is worth writing: it
+is the artifact that explains a broken package after the Actions run has expired.
+Treat logs as public content — never echo secrets, tokens, or credentials into a
+build.
+
+`scripts/stage-log-index.sh` rebuilds the `/log/` listing from every run
+directory present in the bucket, so older runs stay browsable after a new publish
+adds another directory. The sync never passes `--delete`; pruning old runs is a
+manual decision, so do not assume logs disappear on their own.
 
 `scripts/publish-repo.sh` also calls `scripts/generate-index.sh`, which walks the
 staged tree and writes one `index.html` per directory. It only needs Bash and the

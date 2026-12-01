@@ -124,14 +124,61 @@ jobs:
         # Must run before publish-repo.sh, which generates every index.html at the
         # end by walking the staged tree. Staging the logs afterwards (as a
         # separate job did) leaves log/ absent from the root listing.
+        #
+        # Each run gets its own /log/<date>-<run-id>/ directory so previous runs
+        # are kept instead of being overwritten by the next publish.
+        id: stage
         run: |
           mkdir -p "$RUNNER_TEMP/repo"
-          ./scripts/collect-logs.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/repo"
+          # github.run_started_at is an ISO-8601 UTC timestamp for every trigger.
+          run_dir="$(./scripts/log-run-dir.sh "${{ github.run_started_at }}" "${{ github.run_id }}")"
+          echo "Build log directory: /log/$run_dir/"
+          ./scripts/collect-logs.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/repo" "$run_dir"
+          echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
 
       - name: Generate and sign repository metadata
         env:
           APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
         run: ./scripts/publish-repo.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/repo" "$APT_GPG_KEY_ID"
+
+      - name: Collect the run directories already in the bucket
+        # Each run archives into /log/<date>-<run-id>/. The staged tree only knows
+        # about the current run, so the existing run directories are listed from
+        # R2 and passed on, otherwise /log/ would only ever list the newest run.
+        id: runs
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          : "${AWS_ACCESS_KEY_ID:?AWS_ACCESS_KEY_ID is required}"
+          : "${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY is required}"
+          : "${R2_ACCOUNT_ID:?R2_ACCOUNT_ID is required}"
+          : "${R2_BUCKET:?R2_BUCKET is required}"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+          # Delimiter-based listing returns the run directories, not every log
+          # object, so the list stays small however many logs accumulate.
+          mapfile -t existing < <(
+            aws s3api list-objects-v2 \
+              --bucket "$R2_BUCKET" --prefix 'log/' --delimiter '/' \
+              --endpoint-url "$endpoint" --region auto \
+              --query 'CommonPrefixes[].Prefix' --output text 2>/dev/null \
+              | tr '\t' '\n' | sed -n 's|^log/\([^/]*\)/$|\1|p' | grep -v '^$' || true
+          )
+
+          run_dir="${{ steps.stage.outputs.run_dir }}"
+          printf '%s\n' "current=$run_dir" >&2
+          printf '  existing: %s\n' "${existing[*]:-none}" >&2
+
+          # Union of what is already published and this run, deduplicated.
+          printf '%s\n' "${existing[@]}" "$run_dir" \
+            | grep -v '^$' | sort -u > "$RUNNER_TEMP/run-dirs.txt"
+          echo "run_dirs<<EOF" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/run-dirs.txt" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Sync the repository to Cloudflare R2
         env:
@@ -152,7 +199,7 @@ jobs:
           # served as application/octet-stream and download instead of render.
           aws s3 sync "$RUNNER_TEMP/repo" "s3://${R2_BUCKET}" \
             --endpoint-url "$endpoint" --region auto --no-progress \
-            --exclude '*index.html' --exclude 'log/*.log'
+            --exclude '*index.html' --exclude 'log/**'
 
           # Upload the generated directory indexes separately so they get an
           # explicit MIME type; browsers then render them instead of downloading
@@ -164,10 +211,26 @@ jobs:
             --cache-control 'no-cache, max-age=60'
 
           # Build logs, plain text, uncached so a re-publish shows up immediately.
-          aws s3 sync "$RUNNER_TEMP/repo" "s3://${R2_BUCKET}" \
+          # The source root is log/ itself rather than a repo-wide include: a
+          # repo-wide 'log/**' include would also match log/<run>/index.html and
+          # overwrite the text/html type the pass above just set. No --delete, so
+          # the directories of previous runs are kept.
+          if [[ -d "$RUNNER_TEMP/repo/log" ]]; then
+            aws s3 sync "$RUNNER_TEMP/repo/log" "s3://${R2_BUCKET}/log" \
+              --endpoint-url "$endpoint" --region auto --no-progress \
+              --exclude '*index.html' \
+              --content-type 'text/plain; charset=utf-8' \
+              --cache-control 'no-cache, max-age=60'
+          fi
+
+          # Rebuild /log/index.html from every run directory in the bucket, so the
+          # listing points at archive directories instead of the current run's
+          # files and keeps every older run visible.
+          readarray -t run_dirs <<< "${{ steps.runs.outputs.run_dirs }}"
+          ./scripts/stage-log-index.sh "$RUNNER_TEMP/logindex" "${run_dirs[@]}"
+          aws s3 sync "$RUNNER_TEMP/logindex" "s3://${R2_BUCKET}/log" \
             --endpoint-url "$endpoint" --region auto --no-progress \
-            --exclude '*' --include 'log/*.log' \
-            --content-type 'text/plain; charset=utf-8' \
+            --content-type 'text/html; charset=utf-8' \
             --cache-control 'no-cache, max-age=60'
 
           echo "Repository published to $APT_REPO_URL"
