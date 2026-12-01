@@ -115,9 +115,10 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/           # 单次运
 https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 ```
 
-- 运行目录名为 `<日期>-<runID>`（如 `2026-12-01-46640252167`），由工作流的开始日期
-  与数字运行 ID 通过 `scripts/log-run-dir.sh` 推导。每次运行都有独立目录，不会覆盖
-  上一次。
+- 运行目录名为 `<日期>-<runID>`（如 `2026-12-01-46640252167`），由当前 UTC 日期
+  与数字运行 ID 通过 `scripts/log-run-dir.sh` 生成。日期由脚本内部读取系统时钟，
+  而不是从工作流传入——取自不存在的 `github` 上下文字段的时间戳会被静默替换为空
+  字符串。每次运行都有独立目录，不会覆盖上一次。
 - 目录内的文件名规则为 `<owner>-<repo>.log`，由 `Software.list` 中的 URL 推导
   （`https://github.com/zitzhen/patchsplit` → `zitzhen-patchsplit.log`）。
 - 日志开头记录上游地址、开始时间、runner 与 commit，结尾记录结束时间与构建退出码，
