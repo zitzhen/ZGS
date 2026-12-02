@@ -38,6 +38,9 @@ mapfile -t run_dirs < <(
   printf 'Each directory is one publish run, named `<date>-<run-id>` in UTC, and\n'
   printf 'contains one `<owner>-<repo>.log` per package built in that run. Nothing\n'
   printf 'is deleted, so older runs stay available.\n\n'
+  printf 'The `.deb` packages built by a run are attached to that run'"'"'s release,\n'
+  printf 'not committed here: the git history holds text only, and a package can\n'
+  printf 'still be downloaded from the release without cloning.\n\n'
   printf 'The same logs are also served over HTTPS under the apt repository at\n'
   printf '<https://apt-general.zitzhen.cn/log/>.\n\n'
   printf '## Run index\n\n'
@@ -56,8 +59,9 @@ mapfile -t run_dirs < <(
         "$run_dir" "$base_url/tree/main/$run_dir" \
         "$run_date" "$count" "$base_url" "$run_dir"
     done
-    printf '\nEach release named after a run carries that run'"'"'s log files as\n'
-    printf 'release assets, so a run can be downloaded without cloning.\n'
+    printf '\nEach release named after a run carries that run'"'"'s log files and the\n'
+    printf '`.deb` packages it built as release assets, so a run can be downloaded\n'
+    printf 'without cloning.\n'
   fi
 } >"$readme"
 

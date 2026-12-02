@@ -171,6 +171,15 @@ jobs:
           ! ./scripts/publish-log-release.sh owner/repo not-a-run-dir /tmp tok 2>/dev/null
           ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 /tmp '' 2>/dev/null
           ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 /nonexistent-checkout tok 2>/dev/null
+          # An explicit but missing package directory is a caller mistake: the run
+          # must fail rather than publish a release that silently lacks its .deb.
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/repo/2026-12-01-1"
+          printf 'a\n' > "$tmp/repo/2026-12-01-1/pkg.log"
+          ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 "$tmp/repo" tok \
+            "$tmp/no-such-debs" 2>/dev/null
+          # Too many arguments must be rejected, not silently ignored.
+          ! ./scripts/publish-log-release.sh owner/repo 2026-12-01-1 "$tmp/repo" tok a b 2>/dev/null
 
       - name: Test the release uploads assets before publishing
         # The log repository has immutable releases: GitHub rejects asset uploads
@@ -179,11 +188,15 @@ jobs:
         # draft, and the release published last.
         run: |
           tmp="$(mktemp -d)"
-          mkdir -p "$tmp/repo/2026-12-01-1" "$tmp/bin"
+          mkdir -p "$tmp/repo/2026-12-01-1" "$tmp/debs" "$tmp/bin"
           printf 'a\n' > "$tmp/repo/2026-12-01-1/pkg.log"
           printf 'b\n' > "$tmp/repo/2026-12-01-1/pkg2.log"
+          # A '+' in the version is the case that a query string would mangle.
+          printf 'deb\n' > "$tmp/debs/pkg_1.0+git1_amd64.deb"
 
-          # Stub curl and record the order of the API calls it receives.
+          # Stub curl and record the order of the API calls it receives. The
+          # request text is recorded with the body file's contents resolved, so
+          # the test can tell a log upload from a package upload.
           cat > "$tmp/bin/curl" <<'STUB'
           #!/usr/bin/env bash
           printf '%s\n' "$*" >> "$CURL_CALLS"
@@ -191,11 +204,18 @@ jobs:
           out=""
           wfmt=""
           prev=""
+          bodyfile=""
           for arg in "$@"; do
             [[ "$prev" == "-o" ]] && out="$arg"
             [[ "$prev" == "-w" ]] && wfmt="$arg"
+            [[ "$prev" == "--data-binary" ]] && bodyfile="${arg#@}"
             prev="$arg"
           done
+          if [[ -n "$bodyfile" ]]; then
+            printf 'CONTENT-TYPE:%s BODY:%s\n' \
+              "$(printf '%s' "$*" | grep -o 'Content-Type: [^ ]*' | head -1)" \
+              "$(head -n 1 "$bodyfile" 2>/dev/null)" >> "$CURL_CALLS.assets"
+          fi
           body='{}'
           status="200"
           case "$*" in
@@ -217,7 +237,7 @@ jobs:
           export CURL_CALLS="$tmp/calls.log"
           : > "$CURL_CALLS"
           PATH="$tmp/bin:$PATH" ./scripts/publish-log-release.sh \
-            owner/repo 2026-12-01-1 "$tmp/repo" tok
+            owner/repo 2026-12-01-1 "$tmp/repo" tok "$tmp/debs"
 
           # The draft release must be created before any asset upload.
           create_line="$(grep -n 'api.github.com/repos/owner/repo/releases$' "$CURL_CALLS" \
@@ -227,10 +247,22 @@ jobs:
           test -n "$first_upload"
           test "$create_line" -lt "$first_upload"
 
-          # Every asset is uploaded, and the publish request is the last call.
-          test "$(grep -c 'uploads.github.com' "$CURL_CALLS")" -eq 2
+          # Every log and every package is uploaded, and the publish request is
+          # the last call.
+          test "$(grep -c 'uploads.github.com' "$CURL_CALLS")" -eq 3
           test "$(wc -l < "$CURL_CALLS")" -eq "$(grep -n '"draft": false' "$CURL_CALLS" \
             | cut -d: -f1)"
+
+          # The .deb keeps its name (the '+' survives percent-encoding) and is
+          # uploaded with the Debian binary content type, not as text.
+          grep -q 'name=pkg_1.0%2Bgit1_amd64.deb' "$CURL_CALLS"
+          grep -q 'Content-Type: application/vnd.debian.binary-package BODY:deb' \
+            "$CURL_CALLS.assets"
+          grep -q 'Content-Type: text/plain; charset=utf-8 BODY:a' "$CURL_CALLS.assets"
+
+          # The package must not have been copied into the log repository tree:
+          # it belongs to the release only.
+          test ! -e "$tmp/repo/2026-12-01-1/pkg_1.0+git1_amd64.deb"
 
           # An already published release must be left alone, not patched.
           cat > "$tmp/bin/curl" <<'STUB'
@@ -244,8 +276,40 @@ jobs:
           chmod +x "$tmp/bin/curl"
           : > "$CURL_CALLS"
           PATH="$tmp/bin:$PATH" ./scripts/publish-log-release.sh \
-            owner/repo 2026-12-01-1 "$tmp/repo" tok
+            owner/repo 2026-12-01-1 "$tmp/repo" tok "$tmp/debs"
           test "$(wc -l < "$CURL_CALLS")" -eq 1
+
+          # Calling without a package directory still works, for logs alone.
+          cat > "$tmp/bin/curl" <<'STUB'
+          #!/usr/bin/env bash
+          printf '%s\n' "$*" >> "$CURL_CALLS"
+          out=""
+          wfmt=""
+          prev=""
+          for arg in "$@"; do
+            [[ "$prev" == "-o" ]] && out="$arg"
+            [[ "$prev" == "-w" ]] && wfmt="$arg"
+            prev="$arg"
+          done
+          body='{}'
+          case "$*" in
+            *"/releases/tags/"*) exit 22 ;;
+            *"-X POST"*"/releases"*) body='{"id": 555, "draft": true}' ;;
+            *"/assets?per_page"*) body='[]' ;;
+            *"uploads.github.com"*) body='{"id": 7}' ;;
+          esac
+          if [[ -n "$out" ]]; then
+            printf '%s' "$body" > "$out"
+            [[ "$wfmt" == '%{http_code}' ]] && printf '200'
+          else
+            printf '%s\n' "$body"
+          fi
+          STUB
+          chmod +x "$tmp/bin/curl"
+          : > "$CURL_CALLS"
+          PATH="$tmp/bin:$PATH" ./scripts/publish-log-release.sh \
+            owner/repo 2026-12-01-1 "$tmp/repo" tok
+          test "$(grep -c 'uploads.github.com' "$CURL_CALLS")" -eq 2
 
       - name: Test the /log/ index does not clobber per-run indexes
         # stage-log-index.sh used to generate an "empty directory" index inside

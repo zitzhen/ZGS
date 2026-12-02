@@ -305,9 +305,12 @@ jobs:
   publish-log-repo:
     name: Mirror build logs to zitzhen/ZGS-build-log
     # Archives the same logs into a dedicated repository as plain directories, one
-    # per run, and publishes a release named after the run with the log files as
-    # assets. It runs alongside the R2 publication: a failure here must not block
-    # the apt repository from being updated.
+    # per run, and publishes a release named after the run with the log files and
+    # the .deb packages built by this run as assets. The packages are release
+    # assets only and are never committed to the log repository, so the git
+    # history stays text-only while the binaries remain downloadable.
+    # It runs alongside the R2 publication: a failure here must not block the apt
+    # repository from being updated.
     needs: build
     runs-on: ubuntu-latest
     env:
@@ -329,6 +332,18 @@ jobs:
         with:
           path: ${{ runner.temp }}/logs
           pattern: build-log-*
+          merge-multiple: true
+
+      - name: Download the built packages
+        # Only this run's packages are attached, matching the rules for the logs:
+        # a partial rebuild publishes the packages it rebuilt, not the ones it
+        # left alone in the bucket. continue-on-error keeps a failed build from
+        # also costing the run its logs; the release then simply has no .deb.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/debs
+          pattern: package-*
           merge-multiple: true
 
       - name: Mint a GitHub App token
@@ -365,6 +380,21 @@ jobs:
           ./scripts/render-log-readme.sh "$RUNNER_TEMP/logrepo" "$LOG_REPO"
           echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
 
+      - name: Keep the packages out of the log repository
+        # A guard, not bookkeeping: the .deb files must reach the release as
+        # assets only. It sits before the commit on purpose, so a package that
+        # ever leaked into the checkout stops the job instead of entering the
+        # git history first and being noticed afterwards.
+        run: |
+          leaked="$(git -C "$RUNNER_TEMP/logrepo" status --porcelain --untracked-files=all \
+            | grep -E '\.deb$' || true)"
+          if [[ -n "$leaked" ]]; then
+            echo "::error::.deb files are present inside the log repository checkout; they must be release assets only"
+            printf '%s\n' "$leaked"
+            exit 1
+          fi
+          echo "No .deb files staged in the log repository"
+
       - name: Commit and push to the log repository
         env:
           TOKEN: ${{ steps.token.outputs.token }}
@@ -391,6 +421,12 @@ jobs:
         run: |
           # The checkout path is passed explicitly: the script cannot infer it
           # from its own location, which resolves to this source repository.
+          # The packages come from the downloaded artifact directory, so the
+          # script uploads them as assets without touching the checkout. The
+          # directory is created when the download step found no artifact (every
+          # build in the run failed): the release is then still published for its
+          # logs instead of the job dying on a missing path.
+          mkdir -p "$RUNNER_TEMP/debs"
           ./scripts/publish-log-release.sh \
             "$LOG_REPO" "${{ steps.stage.outputs.run_dir }}" \
-            "$RUNNER_TEMP/logrepo" "$TOKEN"
+            "$RUNNER_TEMP/logrepo" "$TOKEN" "$RUNNER_TEMP/debs"

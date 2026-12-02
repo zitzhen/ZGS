@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Create the GitHub release for one archived build-log run with that run's log
-# files attached.
+# Create the GitHub release for one archived build-log run, with that run's log
+# files and the binary packages it built attached as release assets.
+#
+# The .deb files are release assets only: they are never staged into the log
+# repository's git tree. The repository is a browsable archive of logs, and a
+# binary next to a build log would be committed to history forever, whereas a
+# release asset can be downloaded without cloning and does not enlarge the
+# repository.
 #
 # The release is created as a DRAFT, the assets are uploaded, and only then is it
 # published. The log repository has immutable releases enabled, and GitHub rejects
@@ -14,12 +20,14 @@
 # alone rather than patched.
 set -euo pipefail
 
-if [[ $# -ne 4 ]]; then
-  echo "Usage: publish-log-release.sh <log-repo> <run-dir> <checkout> <token>" >&2
+if [[ $# -lt 4 || $# -gt 5 ]]; then
+  echo "Usage: publish-log-release.sh <log-repo> <run-dir> <checkout> <token> [debs-dir]" >&2
   echo "  log-repo  owner/name of the log repository" >&2
   echo "  run-dir   the archived run directory, e.g. 2026-12-01-46640252167" >&2
   echo "  checkout  path to the checked-out log repository holding run-dir" >&2
   echo "  token     GitHub App installation token" >&2
+  echo "  debs-dir  optional; every *.deb in it is attached as a release asset" >&2
+  echo "            and is NOT added to the git tree" >&2
   exit 1
 fi
 
@@ -27,6 +35,7 @@ repo="$1"
 run_dir="$2"
 checkout="$3"
 token="$4"
+debs_dir="${5:-}"
 
 if [[ ! "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
   echo "Error: invalid repository slug: $repo" >&2
@@ -56,17 +65,49 @@ if [[ ! -d "$run_path" ]]; then
   exit 1
 fi
 
+# An explicit but missing directory is a caller mistake, not an empty set: fail
+# before creating a release that silently lacks the packages it promised. An
+# omitted argument is fine, which keeps the script usable for logs alone.
+if [[ -n "$debs_dir" && ! -d "$debs_dir" ]]; then
+  echo "Error: package directory not found: $debs_dir" >&2
+  exit 1
+fi
+
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 api="https://api.github.com/repos/$repo"
 tag="$run_dir"
-title="Build logs $run_dir"
+title="Build logs and packages $run_dir"
 run_id="${run_dir##*-}"
-body="Build logs of the ZGS publish run archived in \`$run_dir/\`.
+
+# The asset list is advertised in the body so a reader knows the release carries
+# more than the log files committed to the directory above it.
+deb_names=""
+if [[ -n "$debs_dir" ]]; then
+  shopt -s nullglob
+  deb_paths=("$debs_dir"/*.deb)
+  shopt -u nullglob
+  for deb in "${deb_paths[@]}"; do
+    deb_names+="- \`$(basename -- "$deb")\`"$'\n'
+  done
+fi
+
+body="Build logs and binary packages of the ZGS publish run archived in \`$run_dir/\`.
 
 - Build run: https://github.com/zitzhen/ZGS/actions/runs/$run_id
 - Browsable copy: https://apt-general.zitzhen.cn/log/$run_dir/"
+
+if [[ -n "$deb_names" ]]; then
+  body+="
+
+## Packages
+
+The \`amd64\` \`.deb\` files built by this run are attached to this release and are
+**not** committed to the repository:
+
+$deb_names"
+fi
 
 # The boolean fields must be real JSON booleans; "False" as a string is rejected.
 # Created as a draft so the assets can be attached before publication; see the
@@ -119,12 +160,39 @@ if [[ -z "$release_id" ]]; then
 fi
 
 shopt -s nullglob
-assets=("$run_path"/*.log)
+log_assets=("$run_path"/*.log)
 shopt -u nullglob
 
-if (( ${#assets[@]} == 0 )); then
-  echo "Warning: no .log files in $run_path; publishing an empty release" >&2
+if (( ${#log_assets[@]} == 0 )); then
+  echo "Warning: no .log files in $run_path; the release will carry no logs" >&2
 fi
+
+# Every asset is uploaded with a content type matching its extension, because
+# GitHub serves an asset back with the type recorded at upload time: a .deb sent
+# as text/plain would download as a text file instead of a package.
+upload_asset() {
+  local path="$1" name="$2" content_type="$3"
+
+  if [[ -n "${asset_ids[$name]:-}" ]]; then
+    echo "Replacing the existing asset $name" >&2
+    curl -fsS -X DELETE "${auth[@]}" \
+      "https://api.github.com/repos/$repo/releases/assets/${asset_ids[$name]}" >/dev/null
+  fi
+
+  # The name goes into a query string, so it must be percent-encoded: a Debian
+  # version may contain '+', which a query string would otherwise decode as a
+  # space and turn app_1.0+git_amd64.deb into a differently named asset.
+  local encoded
+  encoded="$(NAME="$name" python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["NAME"], safe=""))')"
+
+  curl -fsS -X POST -H "Authorization: Bearer $token" \
+    -H 'Accept: application/vnd.github+json' \
+    -H "Content-Type: $content_type" \
+    --data-binary "@$path" \
+    "https://uploads.github.com/repos/$repo/releases/$release_id/assets?name=$encoded" >/dev/null
+  uploaded=$((uploaded + 1))
+  echo "Uploaded $name" >&2
+}
 
 # Upload while still a draft: the repository has immutable releases enabled, so
 # assets cannot be added once the release is published. Existing assets are
@@ -142,24 +210,22 @@ for asset in json.load(sys.stdin):
 )
 
 uploaded=0
-for asset in "${assets[@]:-}"; do
+for asset in "${log_assets[@]:-}"; do
   [[ -z "$asset" ]] && continue
-  asset_name="$(basename -- "$asset")"
-
-  if [[ -n "${asset_ids[$asset_name]:-}" ]]; then
-    echo "Replacing the existing asset $asset_name" >&2
-    curl -fsS -X DELETE "${auth[@]}" \
-      "https://api.github.com/repos/$repo/releases/assets/${asset_ids[$asset_name]}" >/dev/null
-  fi
-
-  curl -fsS -X POST -H "Authorization: Bearer $token" \
-    -H 'Accept: application/vnd.github+json' \
-    -H 'Content-Type: text/plain' \
-    --data-binary "@$asset" \
-    "https://uploads.github.com/repos/$repo/releases/$release_id/assets?name=$asset_name" >/dev/null
-  uploaded=$((uploaded + 1))
-  echo "Uploaded $asset_name" >&2
+  upload_asset "$asset" "$(basename -- "$asset")" 'text/plain; charset=utf-8'
 done
+
+# The packages come from a separate directory and are attached here rather than
+# staged into the checkout, so nothing binary ever enters the git history.
+if [[ -n "$debs_dir" ]]; then
+  if (( ${#deb_paths[@]} == 0 )); then
+    echo "Warning: no .deb files in $debs_dir; the release will carry no packages" >&2
+  fi
+  for deb in "${deb_paths[@]:-}"; do
+    [[ -z "$deb" ]] && continue
+    upload_asset "$deb" "$(basename -- "$deb")" 'application/vnd.debian.binary-package'
+  done
+fi
 
 # Every asset is in place, so publish. This is the step that would be impossible
 # to follow up on afterwards, since the release becomes immutable.

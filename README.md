@@ -67,7 +67,7 @@ ZGS/
 │   ├── stage-log-index.sh       # Rebuilds /log/ from all run directories
 │   ├── stage-log-repo.sh        # Stages a run's logs into the log repository
 │   ├── render-log-readme.sh     # Rebuilds the log repository README index
-│   ├── publish-log-release.sh   # Publishes a release with the run's logs
+│   ├── publish-log-release.sh   # Publishes a release with the run's logs and .deb files
 │   ├── github-app-token.sh      # Mints a GitHub App installation token
 │   ├── generate-index.sh        # Writes browsable index.html files for the tree
 │   ├── test-workflow-build-step.sh  # Runs a workflow run: block under bash
@@ -172,10 +172,17 @@ same `<date>-<run-id>/<owner>-<repo>.log` layout:
 - The README there is regenerated on every publish and carries an index of all
   archived runs, newest first, linking each run's directory and release.
 - A release named after the run (`2026-12-01-46640252167`) is created with the
-  run's log files attached as assets, so a run can be downloaded without
-  cloning. Each release starts as a draft, receives its assets, and is published
-  last: the repository has immutable releases enabled, and GitHub rejects asset
-  uploads to an already published release.
+  run's log files **and the `.deb` packages this run built** attached as assets,
+  so a run can be downloaded without cloning. The packages are release assets
+  only: they are never committed to the log repository, which keeps the git
+  history free of binaries while the binaries stay downloadable. Each release
+  starts as a draft, receives its assets, and is published last: the repository
+  has immutable releases enabled, and GitHub rejects asset uploads to an already
+  published release.
+- Only the packages built by the run itself are attached, matching how the logs
+  are archived: a partial rebuild publishes what it rebuilt, not the packages it
+  left untouched in the bucket. A run whose builds all failed still produces a
+  release, just with logs and no `.deb`.
 - Commits are made on `main` as `zgs-software[bot]`
   (`363535165+zgs-software[bot]@users.noreply.github.com`).
 - Authentication uses a GitHub App installation token minted by
