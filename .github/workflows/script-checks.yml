@@ -205,16 +205,20 @@ jobs:
           wfmt=""
           prev=""
           bodyfile=""
+          ctype=""
           for arg in "$@"; do
             [[ "$prev" == "-o" ]] && out="$arg"
             [[ "$prev" == "-w" ]] && wfmt="$arg"
             [[ "$prev" == "--data-binary" ]] && bodyfile="${arg#@}"
+            # The header value itself contains a space ("text/plain;
+            # charset=utf-8"), so it is taken whole from the argument rather
+            # than matched with a [^ ]* pattern, which truncated it.
+            [[ "$prev" == "-H" && "$arg" == Content-Type:* ]] && ctype="${arg#Content-Type: }"
             prev="$arg"
           done
           if [[ -n "$bodyfile" ]]; then
-            printf 'CONTENT-TYPE:%s BODY:%s\n' \
-              "$(printf '%s' "$*" | grep -o 'Content-Type: [^ ]*' | head -1)" \
-              "$(head -n 1 "$bodyfile" 2>/dev/null)" >> "$CURL_CALLS.assets"
+            printf 'Content-Type: %s BODY: %s\n' \
+              "$ctype" "$(head -n 1 "$bodyfile" 2>/dev/null)" >> "$CURL_CALLS.assets"
           fi
           body='{}'
           status="200"
@@ -256,9 +260,9 @@ jobs:
           # The .deb keeps its name (the '+' survives percent-encoding) and is
           # uploaded with the Debian binary content type, not as text.
           grep -q 'name=pkg_1.0%2Bgit1_amd64.deb' "$CURL_CALLS"
-          grep -q 'Content-Type: application/vnd.debian.binary-package BODY:deb' \
+          grep -q 'Content-Type: application/vnd.debian.binary-package BODY: deb' \
             "$CURL_CALLS.assets"
-          grep -q 'Content-Type: text/plain; charset=utf-8 BODY:a' "$CURL_CALLS.assets"
+          grep -q 'Content-Type: text/plain; charset=utf-8 BODY: a' "$CURL_CALLS.assets"
 
           # The package must not have been copied into the log repository tree:
           # it belongs to the release only.
