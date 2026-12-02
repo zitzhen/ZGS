@@ -55,7 +55,7 @@ ZGS/
 │   ├── stage-log-index.sh       # 汇总所有运行目录重建 /log/ 索引
 │   ├── stage-log-repo.sh        # 把单次运行的日志放进日志仓库
 │   ├── render-log-readme.sh     # 重建日志仓库 README 索引
-│   ├── publish-log-release.sh   # 创建带日志附件的发行版
+│   ├── publish-log-release.sh   # 创建带日志与 .deb 附件的发行版
 │   ├── github-app-token.sh      # 生成 GitHub App 安装令牌
 │   ├── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
 │   ├── test-workflow-build-step.sh  # 在 bash 下执行 workflow 的 run 块
@@ -149,8 +149,13 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 - 该仓库的 README 在每次发布时重建，内含全部已归档运行的索引（按时间倒序），
   并链接到每次运行的目录与发行版。
 - 会创建以运行目录命名的发行版（如 `2026-12-01-46640252167`），把该次运行的
-  日志文件作为发行版附件上传，无需 clone 即可下载。发行版先以草稿创建、传完附件
-  后再正式发布：该仓库启用了不可变发行版，GitHub 会拒绝向已发布的发行版追加附件。
+  日志文件**以及本次构建出的 `.deb` 包**作为发行版附件上传，无需 clone 即可下载。
+  软件包只作为发行版附件，**不会**进入日志仓库的 git 树，因此仓库历史里不会出现
+  二进制文件，而包依然可以直接下载。发行版先以草稿创建、传完附件后再正式发布：
+  该仓库启用了不可变发行版，GitHub 会拒绝向已发布的发行版追加附件。
+- 只上传本次运行构建出的包，与日志的归档范围一致：部分重构建只发布它重建的包，
+  不会把存储桶里未改动的旧包也复制一份。全部构建失败时仍会生成发行版，只是只有
+  日志、没有 `.deb`。
 - 提交者固定为 `zgs-software[bot]`
   （`363535165+zgs-software[bot]@users.noreply.github.com`），直接提交到 `main`。
 - 认证使用 `scripts/github-app-token.sh` 由 `APP_KEY` secret 生成的 GitHub App

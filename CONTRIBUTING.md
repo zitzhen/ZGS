@@ -179,8 +179,14 @@ The same logs are mirrored into `zitzhen/ZGS-build-log` by the `publish-log-repo
 job: `scripts/stage-log-repo.sh` adds the run directory,
 `scripts/render-log-readme.sh` rebuilds that repository's README index, and
 `scripts/publish-log-release.sh` publishes a release named after the run with the
-log files as assets. Commits are attributed to `zgs-software[bot]` and pushed
-straight to `main`.
+log files and the run's `.deb` packages as assets. Commits are attributed to
+`zgs-software[bot]` and pushed straight to `main`.
+
+The packages are release assets only and are never committed to the log
+repository: `publish-log-release.sh` takes the downloaded `package-*` artifacts
+as an optional fifth argument and uploads the `.deb` files straight from that
+directory, so no binary enters the git history. Do not "fix" this by copying the
+packages into the checkout — the job fails on purpose if a `.deb` shows up there.
 
 Authentication comes from a GitHub App, not a personal access token. The app id
 and installation id are set in the workflow, and the private key is the `APP_KEY`
