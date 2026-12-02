@@ -96,7 +96,7 @@ fi
 body="Build logs and binary packages of the ZGS publish run archived in \`$run_dir/\`.
 
 - Build run: https://github.com/zitzhen/ZGS/actions/runs/$run_id
-- Browsable copy: https://apt-general.zitzhen.cn/log/$run_dir/"
+- Browsable copy: https://apt.zitzhen.cn/log/$run_dir/"
 
 if [[ -n "$deb_names" ]]; then
   body+="

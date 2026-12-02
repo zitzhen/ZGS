@@ -2,7 +2,12 @@
 
 **ZGS**（ZIT General Software Source，通用软件源）是 ZIT Studio 维护的通用 Debian
 软件源仓库。它把上游 GitHub 项目自动打包成 `amd64` 的 `.deb`，签名后发布为可被
-`apt` 直接使用的仓库，托管于 <https://apt-general.zitzhen.cn>。
+`apt` 直接使用的仓库，托管于 <https://apt.zitzhen.cn>。
+
+> **迁移通知：** 旧域名 `apt-general.zitzhen.cn` 将被弃用，并**301 重定向**到
+> `apt.zitzhen.cn`。已有的软件源配置仍可通过重定向继续使用，但每次
+> `apt-get update` 都会多一次往返，建议把源地址改成新域名
+> （见[添加本仓库](#添加本仓库)）。
 
 ## 与 zhento-Software-Source / kzhento-Software-Source 的关系
 
@@ -29,7 +34,7 @@ GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
 3. 用 `dpkg-scanpackages` / `apt-ftparchive` 生成 apt 索引与 `Release` 元数据；
 4. 使用 GPG 私钥对 `InRelease` / `Release.gpg` 签名，并导出公钥；
 5. 为仓库根目录和每一层子目录生成可浏览的 `index.html`，让
-   <https://apt-general.zitzhen.cn> 能像 Apache 目录列表一样在浏览器里直接翻阅；
+   <https://apt.zitzhen.cn> 能像 Apache 目录列表一样在浏览器里直接翻阅；
 6. 把每个包的构建日志写到 `/log/<owner>-<repo>.log`，与软件包一起发布
    （详见[构建日志](#构建日志)）；
 7. 通过 `aws s3 sync` 把仓库同步到 Cloudflare R2 供 `apt` 拉取。其中 `index.html`
@@ -74,11 +79,11 @@ ZGS/
 
 ```bash
 # 导入仓库签名公钥
-sudo curl -fsSL https://apt-general.zitzhen.cn/apt-key.asc | sudo gpg --dearmor \
+sudo curl -fsSL https://apt.zitzhen.cn/apt-key.asc | sudo gpg --dearmor \
   -o /etc/apt/trusted.gpg.d/zgs.gpg
 
 # 添加仓库源（Debian 系通用）
-echo "deb https://apt-general.zitzhen.cn stable main" \
+echo "deb https://apt.zitzhen.cn stable main" \
   | sudo tee /etc/apt/sources.list.d/zgs.list
 
 # 更新并安装
@@ -90,7 +95,7 @@ sudo apt-get install <package-name>
 
 ### 浏览仓库内容
 
-用浏览器打开 <https://apt-general.zitzhen.cn>：根目录和每一层子目录
+用浏览器打开 <https://apt.zitzhen.cn>：根目录和每一层子目录
 （`pool/`、`dists/stable/`、`log/` 等）都有生成的 `index.html`，列出文件名、大小和
 修改时间，可以直接点进去下载 `.deb` 或查看构建日志。
 
@@ -114,9 +119,9 @@ sudo apt-get install -y git devscripts equivs dpkg-dev gnupg apt-utils
 每次发布都会把各包的构建日志归档到独立目录，因此历史构建记录不会被覆盖：
 
 ```
-https://apt-general.zitzhen.cn/log/                                  # 所有运行
-https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/           # 单次运行
-https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
+https://apt.zitzhen.cn/log/                                              # 所有运行
+https://apt.zitzhen.cn/log/2026-12-01-46640252167/                       # 单次运行
+https://apt.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 ```
 
 - 运行目录名为 `<日期>-<runID>`（如 `2026-12-01-46640252167`），由当前 UTC 日期
@@ -131,7 +136,7 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 - `scripts/build-deb.sh` 的第三个参数是可选的日志路径；不传则不写日志，行为与之前
   完全一致。
 - 日志在 `publish-repo.sh` 生成索引**之前**就被放进仓库目录树，因此 `log/` 会和
-  `dists/`、`pool/` 一起出现在 <https://apt-general.zitzhen.cn> 的根目录列表里。
+  `dists/`、`pool/` 一起出现在 <https://apt.zitzhen.cn> 的根目录列表里。
 - `/log/` 的列表页按 bucket 中实际存在的运行目录重建，因此历史运行同样可以浏览。
   重建使用带 delimiter 的 `list-objects-v2`，即使运行次数很多，开销依然很小。
   重建只产出这一个 `index.html`：各运行目录的索引由 `publish-repo.sh` 生成，

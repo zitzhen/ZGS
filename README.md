@@ -3,7 +3,13 @@
 **ZGS** (ZIT General Software Source) is a general-purpose Debian software
 repository maintained by ZIT Studio. It automatically builds `amd64` `.deb`
 packages from upstream GitHub projects, signs them, and publishes them as an
-`apt` repository hosted at <https://apt-general.zitzhen.cn>.
+`apt` repository hosted at <https://apt.zitzhen.cn>.
+
+> **Migration notice:** the old hostname `apt-general.zitzhen.cn` is being
+> deprecated and will **301-redirect** to `apt.zitzhen.cn`. Existing sources
+> keep working through the redirect, but every `apt-get update` pays an extra
+> round trip, so point your sources at the new hostname (see
+> [Add this repository](#add-this-repository)).
 
 ## Relationship to zhento-Software-Source / kzhento-Software-Source
 
@@ -39,7 +45,7 @@ directory. A manually triggered GitHub Actions workflow:
 4. Signs `InRelease` / `Release.gpg` with the GPG private key and exports the
    public key;
 5. Generates a browsable `index.html` for the repository root and every
-   subdirectory, so <https://apt-general.zitzhen.cn> can be explored in a
+   subdirectory, so <https://apt.zitzhen.cn> can be explored in a
    browser like an Apache directory listing;
 6. Writes the log of every package build to `/log/<owner>-<repo>.log` and
    publishes it next to the packages (see [Build logs](#build-logs));
@@ -86,11 +92,11 @@ On any Debian-based distribution, import the signing key and add the source:
 
 ```bash
 # Import the repository signing key
-sudo curl -fsSL https://apt-general.zitzhen.cn/apt-key.asc | sudo gpg --dearmor \
+sudo curl -fsSL https://apt.zitzhen.cn/apt-key.asc | sudo gpg --dearmor \
   -o /etc/apt/trusted.gpg.d/zgs.gpg
 
 # Add the repository source (works across Debian-family distributions)
-echo "deb https://apt-general.zitzhen.cn stable main" \
+echo "deb https://apt.zitzhen.cn stable main" \
   | sudo tee /etc/apt/sources.list.d/zgs.list
 
 # Update and install
@@ -103,7 +109,7 @@ sudo apt-get install <package-name>
 
 ### Browse the repository
 
-Open <https://apt-general.zitzhen.cn> in a browser: the root and every
+Open <https://apt.zitzhen.cn> in a browser: the root and every
 subdirectory (`pool/`, `dists/stable/`, `log/`, ...) expose a generated
 `index.html` that lists files and folders with sizes and modification times.
 
@@ -129,9 +135,9 @@ Every publish run archives the build log of each package into its own directory,
 so past runs are kept instead of being overwritten:
 
 ```
-https://apt-general.zitzhen.cn/log/                                  # every run
-https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/           # one run
-https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
+https://apt.zitzhen.cn/log/                                              # every run
+https://apt.zitzhen.cn/log/2026-12-01-46640252167/                       # one run
+https://apt.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 ```
 
 - The run directory is `<date>-<run-id>` (`2026-12-01-46640252167`): the current
@@ -151,7 +157,7 @@ https://apt-general.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
   it is omitted, nothing is written; the build behaves exactly as before.
 - The logs are staged into the repository tree before `publish-repo.sh`
   generates the indexes, so `log/` appears in the root listing at
-  <https://apt-general.zitzhen.cn> alongside `dists/` and `pool/`.
+  <https://apt.zitzhen.cn> alongside `dists/` and `pool/`.
 - The `/log/` listing is rebuilt from the run directories that actually exist in
   the bucket, so older runs stay browsable. It is done with a delimiter-based
   `list-objects-v2`, which keeps the listing cheap however many runs accumulate.

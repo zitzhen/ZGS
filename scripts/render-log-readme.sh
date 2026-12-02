@@ -34,7 +34,7 @@ mapfile -t run_dirs < <(
   printf '# ZGS build logs\n\n'
   printf 'Build logs of every publish run of [ZGS](https://github.com/zitzhen/ZGS),\n'
   printf 'the ZIT General Software Source apt repository published at\n'
-  printf '<https://apt-general.zitzhen.cn>.\n\n'
+  printf '<https://apt.zitzhen.cn>.\n\n'
   printf 'Each directory is one publish run, named `<date>-<run-id>` in UTC, and\n'
   printf 'contains one `<owner>-<repo>.log` per package built in that run. Nothing\n'
   printf 'is deleted, so older runs stay available.\n\n'
@@ -42,7 +42,7 @@ mapfile -t run_dirs < <(
   printf 'not committed here: the git history holds text only, and a package can\n'
   printf 'still be downloaded from the release without cloning.\n\n'
   printf 'The same logs are also served over HTTPS under the apt repository at\n'
-  printf '<https://apt-general.zitzhen.cn/log/>.\n\n'
+  printf '<https://apt.zitzhen.cn/log/>.\n\n'
   printf '## Run index\n\n'
 
   if (( ${#run_dirs[@]} == 0 )); then

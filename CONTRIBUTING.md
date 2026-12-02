@@ -1,7 +1,7 @@
 # Contributing to ZGS
 
 Thanks for your interest in improving this project. This repository is the source
-of truth for the apt repository published at `https://apt-general.zitzhen.cn`. It lists
+of truth for the apt repository published at `https://apt.zitzhen.cn`. It lists
 upstream GitHub projects in `Software.list`; a manually triggered GitHub Actions
 workflow builds `amd64` `.deb` packages from them, signs the apt indexes, and
 syncs everything to Cloudflare R2.
@@ -160,7 +160,7 @@ argument, a log path, and mirrors the whole build into it:
 
 The publish workflow collects those logs with `scripts/collect-logs.sh` into a
 per-run directory, so they are published at
-`https://apt-general.zitzhen.cn/log/<date>-<run-id>/<owner>-<repo>.log` (for
+`https://apt.zitzhen.cn/log/<date>-<run-id>/<owner>-<repo>.log` (for
 example `/log/2026-12-01-46640252167/zitzhen-patchsplit.log`). The directory name
 comes from `scripts/log-run-dir.sh`, and each run keeps its own copy rather than
 overwriting the previous one.
