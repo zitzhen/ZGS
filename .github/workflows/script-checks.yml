@@ -334,6 +334,14 @@ jobs:
           test ! -e "$tmp/logindex/2026-12-01-46655100700/index.html"
           ! grep -q 'This directory is empty' "$tmp/logindex/index.html"
 
+          # /log/ is itself a subdirectory of the published repository, so its
+          # listing must say so and must link back up. Generating it as a tree
+          # root made the page claim "Index of /" with no Parent Directory row,
+          # leaving a reader on /log/ with no way back to the repository root.
+          grep -q '<title>Index of /log/</title>' "$tmp/logindex/index.html"
+          grep -q '<h1>Index of /log/</h1>' "$tmp/logindex/index.html"
+          grep -q 'href="../">Parent Directory' "$tmp/logindex/index.html"
+
           # After applying it, the per-run index must still list its files.
           cp -r "$tmp/logindex/." "$tmp/repo/log/"
           grep -q 'pkg.log' "$tmp/repo/log/2026-12-01-46655100700/index.html"
