@@ -60,9 +60,25 @@ Commits without a valid sign-off are rejected by the `commit-msg` hook.
 - One HTTPS GitHub repository URL per line, e.g.
   `https://github.com/zitzhen/patchsplit`.
 - An optional trailing `.git` or `/` is accepted and normalized.
-- Blank lines and lines starting with `#` are ignored; inline `#` comments are
-  stripped.
-- Duplicate URLs are ignored (a warning is printed).
+- An entry may carry a `#` fragment that pins what is built, instead of following
+  the upstream default branch:
+  - `#tag=v1.5.1` — build that exact tag. Fails the build if the tag does not
+    exist upstream, rather than silently falling back.
+  - `#latest-tag` — build the newest stable tag, resolved at build time. Tags
+    that mark themselves as prereleases (`alpha`, `beta`, `rc`, `pre`, `preview`,
+    `dev`, `devel`, `snapshot`, `canary`, `nightly`) are skipped; pin an explicit
+    `#tag=` if a prerelease is genuinely wanted. Fails if the repository has no
+    tags at all.
+  - `#branch=dev` — build that exact branch.
+  - No fragment builds the upstream default branch, which is the previous
+    behaviour.
+- The commit that was actually packaged is recorded as `source` in the build log
+  under `/log/`, so a `.deb` can always be traced back to one upstream commit
+  even when the entry tracks a moving branch or `latest-tag`.
+- Blank lines and lines starting with `#` are ignored; an inline `#` preceded by
+  whitespace starts a comment, while a `#` attached to the URL is the fragment.
+- Duplicate URLs are ignored (a warning is printed). The same URL listed with two
+  different fragments is an error: one run publishes one version of a package.
 - The list must contain at least one entry.
 - The upstream repository **must** contain a `debian/` directory with valid
   Debian packaging metadata, and the build must produce an `amd64` `.deb`.
