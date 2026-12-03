@@ -30,7 +30,9 @@ GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
 1. 解析 `Software.list`，生成构建矩阵（可通过手动运行时的 `repositories` 输入
    只构建指定的仓库，见[只构建指定的仓库](#只构建指定的仓库)）；
 2. 依次 clone 上游仓库，用 `mk-build-deps` 安装构建依赖，执行
-   `dpkg-buildpackage -b -us -uc` 产出 `amd64` 二进制包；
+   `dpkg-buildpackage -b -us -uc` 产出 `amd64` 二进制包。清单条目可用 `#` 片段
+   指定构建目标（`#tag=`、`#latest-tag`、`#branch=`），不写则跟随上游默认分支，
+   见[固定上游版本](#固定上游版本)；
 3. 用 `dpkg-scanpackages` / `apt-ftparchive` 生成 apt 索引与 `Release` 元数据；
 4. 使用 GPG 私钥对 `InRelease` / `Release.gpg` 签名，并导出公钥；
 5. 为仓库根目录和每一层子目录生成可浏览的 `index.html`，让
@@ -49,6 +51,7 @@ ZGS/
 ├── Software.list                 # 上游软件清单（每行一个 GitHub 仓库 URL）
 ├── scripts/
 │   ├── parse-software-list.sh   # 解析清单，输出构建矩阵 JSON
+│   ├── resolve-upstream-ref.sh  # 把 #tag=/#latest-tag/#branch= 解析成 commit
 │   ├── select-software.sh       # 校验并应用可选的仓库过滤输入
 │   ├── merge-artifacts.sh       # 把已发布的包重新并入索引，避免被挤掉
 │   ├── diff-software-list.sh    # 计算相对某个基线新增的仓库
@@ -130,9 +133,9 @@ https://apt.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
   字符串。每次运行都有独立目录，不会覆盖上一次。
 - 目录内的文件名规则为 `<owner>-<repo>.log`，由 `Software.list` 中的 URL 推导
   （`https://github.com/zitzhen/patchsplit` → `zitzhen-patchsplit.log`）。
-- 日志开头记录上游地址、开始时间、runner 与 commit，结尾记录结束时间与构建退出码，
-  因此构建失败时无需打开 Actions 页面即可定位原因；其中的 `run` 行可直接跳回对应
-  的运行记录。
+- 日志开头记录上游地址、请求的引用、开始时间、runner 与工作流 commit，结尾记录
+  实际打包的 commit（`source`）、结束时间与构建退出码，因此构建失败时无需打开
+  Actions 页面即可定位原因；其中的 `run` 行可直接跳回对应的运行记录。
 - `scripts/build-deb.sh` 的第三个参数是可选的日志路径；不传则不写日志，行为与之前
   完全一致。
 - 日志在 `publish-repo.sh` 生成索引**之前**就被放进仓库目录树，因此 `log/` 会和
@@ -176,8 +179,11 @@ https://apt.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 
 - 每行一个 HTTPS GitHub 仓库 URL，如 `https://github.com/zitzhen/patchsplit`；
 - 允许末尾的 `.git` 或 `/`，会自动归一化；
-- 空行与 `#` 开头的注释被忽略，行内 `#` 注释会被去除；
-- 重复 URL 会被忽略（并打印警告）；
+- 可选 `#` 片段用于固定构建目标，而不是跟随默认分支：`#tag=v1.5.1`、
+  `#latest-tag`、`#branch=dev`，见[固定上游版本](#固定上游版本)；
+- 空行与 `#` 开头的注释被忽略；紧跟 URL 的 `#` 是片段，空白之后的 `#` 才是注释；
+- 重复 URL 会被忽略（并打印警告）；同一 URL 配两个不同片段会报错，
+  因为一次运行只发布一个版本；
 - 上游仓库**必须**包含有效的 `debian/` 目录，且能产出 `amd64` 的 `.deb`。
 
 ## 只构建指定的仓库
@@ -205,6 +211,30 @@ https://github.com/zitzhen/patchsplit,https://github.com/zitzhen/GitTune
 的包一起重新生成索引，同一个包只保留最新版本并且始终以本次构建的版本为准。因此
 只构建部分仓库**不会**把其它包从 apt 索引中挤掉。相关脚本为
 `scripts/merge-artifacts.sh`。
+
+## 固定上游版本
+
+默认情况下条目跟随上游默认分支，这意味着上游任何一个新提交——哪怕没有改
+`debian/changelog`——都会在下一次运行时改变已发布的包。若想构建固定的版本，在
+`Software.list` 的 URL 后追加片段：
+
+```
+https://github.com/zitzhen/patchsplit#tag=v1.5.1     # 指定 tag
+https://github.com/zitzhen/GitTune#latest-tag        # 最新的稳定 tag
+https://github.com/zitzhen/kzhento-installer-prompt#branch=dev
+https://github.com/win12-online/win12-desktop        # 默认分支，与之前一致
+```
+
+说明：
+
+- `#tag=` 与 `#branch=` 在上游不存在时直接让构建失败，不会退回默认分支，
+  因此写错名字不会悄悄发布成错误的内容；
+- `#latest-tag` 在构建开始时才解析，因此无需修改清单即可跟随上游发版。
+  看起来是预发布的 tag（`alpha`、`beta`、`rc`、`pre`、`preview`、`dev`、
+  `devel`、`snapshot`、`canary`、`nightly`）会被跳过，避免把候选版当成稳定版
+  发布出去；确实要发布预发布版时请显式写 `#tag=`；
+- 实际解析到的 commit 会以 `source` 记录在 `/log/` 下的构建日志里，因此即使条目
+  跟随的是会移动的引用，也能把 `.deb` 追溯回唯一的上游提交。
 
 ## 许可证与贡献
 

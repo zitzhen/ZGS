@@ -80,7 +80,8 @@ jobs:
         run: |
           slug="$(./scripts/log-file-name.sh "${{ matrix.url }}")"
           echo "Build log: $RUNNER_TEMP/logs/$slug"
-          ./scripts/build-deb.sh "${{ matrix.url }}" "$RUNNER_TEMP/debs" "$RUNNER_TEMP/logs/$slug"
+          ./scripts/build-deb.sh "${{ matrix.url }}" "$RUNNER_TEMP/debs" \
+            "$RUNNER_TEMP/logs/$slug" "${{ matrix.ref }}"
 
       - name: Upload the build log
         if: always()

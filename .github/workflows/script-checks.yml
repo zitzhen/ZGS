@@ -359,6 +359,11 @@ jobs:
         # it did not rebuild.
         run: ./scripts/test-repository-filter.sh
 
+      - name: Test upstream ref pinning
+        # A manifest entry may pin a tag or ask for the newest stable tag. The
+        # resolution runs against a local repository, so no network is needed.
+        run: ./scripts/test-upstream-ref.sh
+
       - name: Check build-deb.sh survives a failing build
         # A failing build must still leave a usable log and must not abort the
         # cleanup with "unbound variable" (that regressed once).
@@ -379,8 +384,15 @@ jobs:
         # substitution after GitHub has substituted the expression.
         run: |
           python3 -m pip install --quiet pyyaml
-          for entry in $(./scripts/parse-software-list.sh Software.list \
-            | python3 -c 'import json,sys; print(" ".join(i["url"] for i in json.load(sys.stdin)))'); do
-            echo "--- $entry"
-            ./scripts/test-workflow-build-step.sh .github/workflows/publish-apt.yml "$entry"
-          done
+          # Every manifest entry is exercised with its own ref spec, because the
+          # step splices both matrix fields into the run block: an entry pinned
+          # to a tag must not fail on an expression the default-branch entries
+          # never touch.
+          ./scripts/parse-software-list.sh Software.list \
+            | python3 -c 'import json,sys; [print(i["url"], i["ref"] or "-") for i in json.load(sys.stdin)]' \
+            | while read -r url ref; do
+                [[ "$ref" == "-" ]] && ref=""
+                echo "--- $url (ref='$ref')"
+                ./scripts/test-workflow-build-step.sh \
+                  .github/workflows/publish-apt.yml "$url" "$ref"
+              done
