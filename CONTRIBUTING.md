@@ -219,6 +219,13 @@ directory without packaging anything:
 scripts/generate-index.sh /path/to/staged/repo
 ```
 
+Those pages follow the reader's system colour scheme. All colours live in custom
+properties on `:root`, and `@media (prefers-color-scheme: dark)` restates the
+palette; no colour is written straight into a rule block, because a literal there
+would be frozen into one scheme and lose its contrast on the other. Keep new
+colours as `var(--name)` references and add the dark value alongside the light
+one. `script-checks.yml` asserts this shape, so a hard-coded colour fails CI.
+
 ## Commit and pull request guidelines
 
 - Keep each pull request focused on one logical change.

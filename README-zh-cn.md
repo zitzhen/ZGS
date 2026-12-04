@@ -65,7 +65,7 @@ ZGS/
 │   ├── render-log-readme.sh     # 重建日志仓库 README 索引
 │   ├── publish-log-release.sh   # 创建带日志与 .deb 附件的发行版
 │   ├── github-app-token.sh      # 生成 GitHub App 安装令牌
-│   ├── generate-index.sh        # 为仓库目录树生成可浏览的 index.html
+│   ├── generate-index.sh        # 为目录树生成可浏览、跟随系统配色的 index.html
 │   ├── test-workflow-build-step.sh  # 在 bash 下执行 workflow 的 run 块
 │   └── test-repository-filter.sh    # 测试仓库过滤输入与产物合并
 ├── .github/workflows/           # 构建检查与发布 CI
