@@ -78,7 +78,7 @@ ZGS/
 │   ├── render-log-readme.sh     # Rebuilds the log repository README index
 │   ├── publish-log-release.sh   # Publishes a release with the run's logs and .deb files
 │   ├── github-app-token.sh      # Mints a GitHub App installation token
-│   ├── generate-index.sh        # Writes browsable index.html files for the tree
+│   ├── generate-index.sh        # Writes browsable, scheme-aware index.html files
 │   ├── test-workflow-build-step.sh  # Runs a workflow run: block under bash
 │   └── test-repository-filter.sh    # Tests the repository filter and artifact merge
 ├── .github/workflows/           # Build-check and publish CI
