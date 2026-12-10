@@ -18,6 +18,13 @@ and [kzhento-Software-Source](https://github.com/zitzhen/kzhento-Software-Source
 and **reuses the vast majority of their code** (the build scripts, CI workflows,
 publishing process, and signing mechanism are essentially identical).
 
+> **The signing keys are not shared.** Each repository signs with its own key:
+> ZGS uses `00FEFC3098FD95D5D83183E9B7E28BD3F2E434EF`, while
+> `zhento-Software-Source` uses `3B310141DFDBDE77A802C0627DFBD414F81DC0BB`. The
+> key ID lives in the `APT_GPG_KEY_ID` repository variable, and the publish job
+> fails if it is missing or names a key it did not import — so copy the workflow
+> freely, but never its fingerprint.
+
 Unlike the first two, which target ZhenTo (and its derivative distributions),
 ZGS is a **general-purpose** software repository:
 

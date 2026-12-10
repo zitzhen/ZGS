@@ -15,6 +15,12 @@ ZGS 出现在 [zhento-Software-Source](https://github.com/zitzhen/zhento-Softwar
 与 [kzhento-Software-Source](https://github.com/zitzhen/kzhento-Software-Source) 之后，
 并**复用了它们绝大多数的代码**（构建脚本、CI 工作流、发布流程与签名机制基本一致）。
 
+> **签名密钥并不共用。** 每个仓库用自己的密钥签名：ZGS 使用
+> `00FEFC3098FD95D5D83183E9B7E28BD3F2E434EF`，而 `zhento-Software-Source` 使用
+> `3B310141DFDBDE77A802C0627DFBD414F81DC0BB`。密钥 ID 存放在仓库变量
+> `APT_GPG_KEY_ID` 中；该变量缺失、或指向一把并未导入的密钥时，发布作业会直接失败。
+> 因此工作流可以随意复用，但指纹不能一起抄过来。
+
 与前两者专注于 ZhenTo（及其派生发行版）不同，ZGS 是**通用软件源**：
 
 > **它不限于在 ZhenTo 中使用，而是适用于所有 Debian 系发行版**
