@@ -87,7 +87,15 @@ gpg "${gpg_args[@]}" --clearsign \
   --output "$dists_dir/InRelease" "$dists_dir/Release"
 gpg "${gpg_args[@]}" --detach-sign --armor \
   --output "$dists_dir/Release.gpg" "$dists_dir/Release"
-exec 3<&- 2>/dev/null || true
+# Close only fd 3. The former `exec 3<&- 2>/dev/null || true` closed stderr as
+# well, because a redirection on an `exec` without a command is permanent: every
+# message after this point (the export, the index generation, the final
+# confirmation) was written to /dev/null, which is why a successful publish
+# produced no output past the signing line. `2>/dev/null` must not be attached
+# to the exec that closes the descriptor.
+if [[ -n "${APT_GPG_PASSPHRASE:-}" ]]; then
+  exec 3<&-
+fi
 
 echo "Exporting the public key" >&2
 gpg --batch --yes --armor --export "$gpg_key_id" > "$publish_root/apt-key.asc"
