@@ -11,6 +11,24 @@ artifacts_dir="$1"
 publish_root="$2"
 gpg_key_id="$3"
 
+# The key ID has no default in the workflow, and an empty one would reach gpg as
+# an empty argument ("invalid user ID"). Reject it up front instead.
+if [[ -z "$gpg_key_id" ]]; then
+  echo "Error: the GPG key ID is empty; set the APT_GPG_KEY_ID repository variable" >&2
+  exit 1
+fi
+
+# The secret key must be the one named by the ID. Resolve its fingerprint now so
+# the signature produced below can be checked against it: a key ID pointing at
+# another repository's key (zhento-Software-Source signs with 3B3101…) would
+# otherwise be caught only by apt on the client.
+signer_fpr="$(gpg --batch --with-colons --list-secret-keys "$gpg_key_id" 2>/dev/null \
+  | awk -F: '$1 == "fpr" { print $10; exit }' || true)"
+if [[ -z "$signer_fpr" ]]; then
+  echo "Error: no secret key matching '$gpg_key_id' is available for signing" >&2
+  exit 1
+fi
+
 suite="stable"
 component="main"
 arch="amd64"
@@ -82,15 +100,47 @@ if [[ -n "${APT_GPG_PASSPHRASE:-}" ]]; then
   gpg_args+=(--passphrase-fd 3)
 fi
 
-echo "Signing InRelease and Release.gpg" >&2
+echo "Signing InRelease and Release.gpg with $signer_fpr" >&2
 gpg "${gpg_args[@]}" --clearsign \
   --output "$dists_dir/InRelease" "$dists_dir/Release"
 gpg "${gpg_args[@]}" --detach-sign --armor \
   --output "$dists_dir/Release.gpg" "$dists_dir/Release"
-exec 3<&- 2>/dev/null || true
+# Close only fd 3. The former `exec 3<&- 2>/dev/null || true` closed stderr as
+# well, because a redirection on an `exec` without a command is permanent: every
+# message after this point (the export, the index generation, the final
+# confirmation) was written to /dev/null, which is why a successful publish
+# produced no output past the signing line. `2>/dev/null` must not be attached
+# to the exec that closes the descriptor.
+if [[ -n "${APT_GPG_PASSPHRASE:-}" ]]; then
+  exec 3<&-
+fi
+
+# The signature must carry the resolved key. gpg itself fails when the requested
+# --local-user is unavailable, but without that flag it silently signs with the
+# secret key it considers default, and an index signed by an unexpected key is
+# rejected by every client. This check makes the identity of the signer a
+# property of the published file rather than of how gpg was invoked. Field 12 of
+# VALIDSIG is the primary key fingerprint, so a signing subkey still matches the
+# primary fingerprint resolved above.
+status="$(gpg --batch --status-fd 1 --verify "$dists_dir/InRelease" 2>/dev/null)" || {
+  echo "Error: InRelease does not verify; refusing to publish it" >&2
+  exit 1
+}
+signed_fpr="$(printf '%s\n' "$status" \
+  | awk '$2 == "VALIDSIG" { print $12; exit }')"
+if [[ "$signed_fpr" != "$signer_fpr" ]]; then
+  echo "Error: InRelease was signed by '${signed_fpr:-nothing}', expected '$signer_fpr'" >&2
+  exit 1
+fi
 
 echo "Exporting the public key" >&2
-gpg --batch --yes --armor --export "$gpg_key_id" > "$publish_root/apt-key.asc"
+# --export exits 0 and writes an empty file when the key does not exist, which
+# used to be published as an empty apt-key.asc.
+gpg --batch --yes --armor --export "$signer_fpr" > "$publish_root/apt-key.asc"
+if [[ ! -s "$publish_root/apt-key.asc" ]]; then
+  echo "Error: exporting the public key $signer_fpr produced no data" >&2
+  exit 1
+fi
 gpg --batch --yes --dearmor --output "$publish_root/apt-key.gpg" "$publish_root/apt-key.asc"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

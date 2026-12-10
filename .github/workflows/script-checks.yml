@@ -450,6 +450,14 @@ jobs:
         # resolution runs against a local repository, so no network is needed.
         run: ./scripts/test-upstream-ref.sh
 
+      - name: Test the signing key wiring
+        # The workflow once carried a fallback key ID copied from
+        # zhento-Software-Source, so the guards that keep ZGS signing with its
+        # own key are pinned here: no baked-in fingerprint, an explicit error for
+        # an empty or unresolvable key ID, and apt-key.asc exporting the key that
+        # actually signed InRelease.
+        run: ./scripts/test-publish-key-id.sh
+
       - name: Check build-deb.sh survives a failing build
         # A failing build must still leave a usable log and must not abort the
         # cleanup with "unbound variable" (that regressed once).

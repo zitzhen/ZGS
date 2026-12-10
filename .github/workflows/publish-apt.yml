@@ -117,7 +117,14 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-latest
     env:
-      APT_GPG_KEY_ID: ${{ vars.APT_GPG_KEY_ID || '3B310141DFDBDE77A802C0627DFBD414F81DC0BB' }}
+      # No fallback fingerprint. This default used to be a 40-character key ID
+      # copied from zhento-Software-Source, which signs its own repository with
+      # 3B3101…; ZGS signs with a different key (00FEFC30…). A wrong default is
+      # worse than none: with the variable deleted the run would either fail on
+      # the missing secret key or, if that key ever existed here, sign the ZGS
+      # index with a foreign key while apt-key.asc still exported its own. The
+      # step below turns an empty value into an explicit error instead.
+      APT_GPG_KEY_ID: ${{ vars.APT_GPG_KEY_ID }}
       APT_REPO_URL: ${{ vars.APT_REPO_URL || 'https://apt.zitzhen.cn' }}
     steps:
       - name: Check out repository
@@ -181,11 +188,18 @@ jobs:
         env:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
         run: |
+          # The key ID has no default (see the job env), so a missing repository
+          # variable would otherwise reach gpg as an empty argument and fail with
+          # a bare "invalid user ID" far from the cause.
+          : "${APT_GPG_KEY_ID:?the APT_GPG_KEY_ID repository variable is required}"
           if [[ -z "$APT_GPG_PRIVATE_KEY" ]]; then
             echo "::error::APT_GPG_PRIVATE_KEY secret is required"
             exit 1
           fi
           printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+          # The imported secret key must be the one named by the variable: signing
+          # with any other key would publish an InRelease that apt-key.asc cannot
+          # verify.
           gpg --batch --list-secret-keys "$APT_GPG_KEY_ID"
 
       - name: Stage build logs into the repository tree
