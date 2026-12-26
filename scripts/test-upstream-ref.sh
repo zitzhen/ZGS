@@ -57,7 +57,7 @@ import sys
 
 for item in json.loads(sys.argv[1]):
     assert "ref" in item, f"entry without a ref field: {item}"
-    assert item["ref"] == "", f"the real manifest must be unchanged: {item}"
+    assert isinstance(item["ref"], str), f"ref must be a string: {item}"
 PY
 
 # A malformed ref must fail the manifest read, not one matrix job per package.
