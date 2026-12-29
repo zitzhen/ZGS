@@ -67,8 +67,14 @@ for tool in apt-ftparchive dpkg-scanpackages gzip; do
   chmod +x "$stub/$tool"
 done
 
-# dpkg-deb is used to read the Package field of each artifact.
-printf '#!/usr/bin/env bash\necho testpkg\n' > "$stub/dpkg-deb"
+# dpkg-deb is used to read the Package and Architecture fields of each artifact.
+cat > "$stub/dpkg-deb" <<'EOF'
+#!/usr/bin/env bash
+case "${3:-}" in
+  Architecture) echo amd64 ;;
+  *) echo testpkg ;;
+esac
+EOF
 chmod +x "$stub/dpkg-deb"
 mkdir -p "$tmp/packages"
 : > "$tmp/packages/testpkg_1.0_amd64.deb"

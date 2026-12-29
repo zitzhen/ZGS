@@ -76,9 +76,14 @@ jobs:
             "zitzhen-patchsplit.log"
           test "$(./scripts/log-file-name.sh https://github.com/zitzhen/patchsplit/)" = \
             "zitzhen-patchsplit.log"
-          # Anything that is not a plain GitHub repo URL must be rejected.
+          test "$(./scripts/log-file-name.sh https://github.com/zitzhen/patchsplit amd64)" = \
+            "zitzhen-patchsplit-amd64.log"
+          test "$(./scripts/log-file-name.sh https://github.com/zitzhen/patchsplit arm64)" = \
+            "zitzhen-patchsplit-arm64.log"
+          # Anything that is not a plain GitHub repo URL or valid arch must be rejected.
           ! ./scripts/log-file-name.sh https://example.com/a/b 2>/dev/null
           ! ./scripts/log-file-name.sh https://github.com/onlyowner 2>/dev/null
+          ! ./scripts/log-file-name.sh https://github.com/zitzhen/patchsplit ../bad 2>/dev/null
 
       - name: Test the run directory derivation
         # The script must be callable with just a run id: the workflow passes no
@@ -458,6 +463,9 @@ jobs:
         # actually signed InRelease.
         run: ./scripts/test-publish-key-id.sh
 
+      - name: Test multi-architecture support
+        run: ./scripts/test-multi-arch.sh
+
       - name: Check build-deb.sh survives a failing build
         # A failing build must still leave a usable log and must not abort the
         # cleanup with "unbound variable" (that regressed once).
@@ -483,10 +491,11 @@ jobs:
           # to a tag must not fail on an expression the default-branch entries
           # never touch.
           ./scripts/parse-software-list.sh Software.list \
-            | python3 -c 'import json,sys; [print(i["url"], i["ref"] or "-") for i in json.load(sys.stdin)]' \
-            | while read -r url ref; do
+            | ./scripts/expand-build-matrix.sh \
+            | python3 -c 'import json,sys; [print(i["url"], i["ref"] or "-", i["arch"]) for i in json.load(sys.stdin)]' \
+            | while read -r url ref arch; do
                 [[ "$ref" == "-" ]] && ref=""
-                echo "--- $url (ref='$ref')"
+                echo "--- $url (ref='$ref', arch='$arch')"
                 ./scripts/test-workflow-build-step.sh \
-                  .github/workflows/publish-apt.yml "$url" "$ref"
+                  .github/workflows/publish-apt.yml "$url" "$ref" "$arch"
               done

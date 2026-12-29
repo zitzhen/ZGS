@@ -1,8 +1,8 @@
 # ZGS — ZIT General Software Source
 
 **ZGS**（ZIT General Software Source，通用软件源）是 ZIT Studio 维护的通用 Debian
-软件源仓库。它把上游 GitHub 项目自动打包成 `amd64` 的 `.deb`，签名后发布为可被
-`apt` 直接使用的仓库，托管于 <https://apt.zitzhen.cn>。
+软件源仓库。它把上游 GitHub 项目自动打包成 `amd64`（以及按需启用的 `arm64`）`.deb`，
+签名后发布为可被 `apt` 直接使用的仓库，托管于 <https://apt.zitzhen.cn>。
 
 > **迁移通知：** 旧域名 `apt-general.zitzhen.cn` 将被弃用，并**301 重定向**到
 > `apt.zitzhen.cn`。已有的软件源配置仍可通过重定向继续使用，但每次
@@ -36,14 +36,15 @@ GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
 1. 解析 `Software.list`，生成构建矩阵（可通过手动运行时的 `repositories` 输入
    只构建指定的仓库，见[只构建指定的仓库](#只构建指定的仓库)）；
 2. 依次 clone 上游仓库，用 `mk-build-deps` 安装构建依赖，执行
-   `dpkg-buildpackage -b -us -uc` 产出 `amd64` 二进制包。清单条目可用 `#` 片段
+   `dpkg-buildpackage -b -us -uc` 产出 `amd64` 二进制包（条目启用 `arm64=true`
+   时同时在 `ubuntu-24.04-arm` 上构建 `arm64`）。清单条目可用 `#` 片段
    指定构建目标（`#tag=`、`#latest-tag`、`#branch=`），不写则跟随上游默认分支，
    见[固定上游版本](#固定上游版本)；
 3. 用 `dpkg-scanpackages` / `apt-ftparchive` 生成 apt 索引与 `Release` 元数据；
 4. 使用 GPG 私钥对 `InRelease` / `Release.gpg` 签名，并导出公钥；
 5. 为仓库根目录和每一层子目录生成可浏览的 `index.html`，让
    <https://apt.zitzhen.cn> 能像 Apache 目录列表一样在浏览器里直接翻阅；
-6. 把每个包的构建日志写到 `/log/<owner>-<repo>.log`，与软件包一起发布
+6. 把每个包的构建日志写到 `/log/<运行目录>/<owner>-<repo>-<arch>.log`，与软件包一起发布
    （详见[构建日志](#构建日志)）；
 7. 通过 `aws s3 sync` 把仓库同步到 Cloudflare R2 供 `apt` 拉取。其中 `index.html`
    会单独上传并带上 `text/html` MIME 类型，日志带上 `text/plain`，两者都使用较短的
@@ -56,13 +57,14 @@ GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
 ZGS/
 ├── Software.list                 # 上游软件清单（每行一个 GitHub 仓库 URL）
 ├── scripts/
-│   ├── parse-software-list.sh   # 解析清单，输出构建矩阵 JSON
+│   ├── parse-software-list.sh   # 解析清单，输出仓库列表 JSON（含 ref 与 arm64 开关）
+│   ├── expand-build-matrix.sh   # 将仓库列表展开为按架构分配 runner 的构建矩阵
 │   ├── resolve-upstream-ref.sh  # 把 #tag=/#latest-tag/#branch= 解析成 commit
 │   ├── select-software.sh       # 校验并应用可选的仓库过滤输入
-│   ├── merge-artifacts.sh       # 把已发布的包重新并入索引，避免被挤掉
-│   ├── diff-software-list.sh    # 计算相对某个基线新增的仓库
-│   ├── build-deb.sh             # 从上游仓库构建 amd64 .deb
-│   ├── publish-repo.sh          # 组装、签名并导出 apt 元数据
+│   ├── merge-artifacts.sh       # 按 Package+Arch 合并已发布的包，避免被挤掉
+│   ├── diff-software-list.sh    # 计算相对基线需要验证的仓库与架构组合
+│   ├── build-deb.sh             # 从上游仓库构建目标架构的 .deb
+│   ├── publish-repo.sh          # 组装、签名并导出多架构 apt 元数据
 │   ├── collect-logs.sh          # 把构建日志收进 /log/<运行目录>/
 │   ├── log-file-name.sh         # 由仓库 URL 推导发布用的日志文件名
 │   ├── log-run-dir.sh           # 推导单次运行的归档目录名
@@ -100,7 +102,8 @@ sudo apt-get update
 sudo apt-get install <package-name>
 ```
 
-> 当前仓库仅发布 `amd64` 架构、`stable` 套件、`main` 组件的包。
+> 仓库发布 `stable` 套件、`main` 组件的包，支持 `amd64` 以及在 `Software.list`
+> 中显式开启 `arm64=true` 的 `arm64` 架构包。
 
 ### 浏览仓库内容
 
@@ -137,8 +140,9 @@ https://apt.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
   与数字运行 ID 通过 `scripts/log-run-dir.sh` 生成。日期由脚本内部读取系统时钟，
   而不是从工作流传入——取自不存在的 `github` 上下文字段的时间戳会被静默替换为空
   字符串。每次运行都有独立目录，不会覆盖上一次。
-- 目录内的文件名规则为 `<owner>-<repo>.log`，由 `Software.list` 中的 URL 推导
-  （`https://github.com/zitzhen/patchsplit` → `zitzhen-patchsplit.log`）。
+- 目录内的文件名规则为 `<owner>-<repo>-<arch>.log`，由 `Software.list` 中的 URL
+  与构建架构推导（`https://github.com/zitzhen/patchsplit` →
+  `zitzhen-patchsplit-amd64.log` / `zitzhen-patchsplit-arm64.log`）。
 - 日志开头记录上游地址、请求的引用、开始时间、runner 与工作流 commit，结尾记录
   实际打包的 commit（`source`）、结束时间与构建退出码，因此构建失败时无需打开
   Actions 页面即可定位原因；其中的 `run` 行可直接跳回对应的运行记录。
@@ -187,10 +191,12 @@ https://apt.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
 - 允许末尾的 `.git` 或 `/`，会自动归一化；
 - 可选 `#` 片段用于固定构建目标，而不是跟随默认分支：`#tag=v1.5.1`、
   `#latest-tag`、`#branch=dev`，见[固定上游版本](#固定上游版本)；
+- 可选空白分隔的 `arm64=true` / `arm64=false` 开关控制是否同时构建 `arm64`
+  （不写默认 `false`，即不支持 ARM64）；
 - 空行与 `#` 开头的注释被忽略；紧跟 URL 的 `#` 是片段，空白之后的 `#` 才是注释；
-- 重复 URL 会被忽略（并打印警告）；同一 URL 配两个不同片段会报错，
-  因为一次运行只发布一个版本；
-- 上游仓库**必须**包含有效的 `debian/` 目录，且能产出 `amd64` 的 `.deb`。
+- 重复 URL 会被忽略（并打印警告）；同一 URL 配不同片段或冲突的 `arm64` 开关会报错；
+- 上游仓库**必须**包含有效的 `debian/` 目录，且能产出 `amd64`（开启 `arm64=true`
+  时还需产出 `arm64`）`.deb`。
 
 ## 只构建指定的仓库
 

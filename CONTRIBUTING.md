@@ -3,8 +3,8 @@
 Thanks for your interest in improving this project. This repository is the source
 of truth for the apt repository published at `https://apt.zitzhen.cn`. It lists
 upstream GitHub projects in `Software.list`; a manually triggered GitHub Actions
-workflow builds `amd64` `.deb` packages from them, signs the apt indexes, and
-syncs everything to Cloudflare R2.
+workflow builds `amd64` (and opt-in `arm64`) `.deb` packages from them, signs
+the apt indexes, and syncs everything to Cloudflare R2.
 
 Contributions are welcome: adding packages, improving the build/publish scripts,
 fixing documentation, and reporting issues are all useful. This guide explains
@@ -75,14 +75,18 @@ Commits without a valid sign-off are rejected by the `commit-msg` hook.
 - The commit that was actually packaged is recorded as `source` in the build log
   under `/log/`, so a `.deb` can always be traced back to one upstream commit
   even when the entry tracks a moving branch or `latest-tag`.
+- An optional `arm64=true` or `arm64=false` flag after whitespace controls
+  whether the repository is also built on `arm64` (omitting it defaults to
+  `false`).
 - Blank lines and lines starting with `#` are ignored; an inline `#` preceded by
   whitespace starts a comment, while a `#` attached to the URL is the fragment.
-- Duplicate URLs are ignored (a warning is printed). The same URL listed with two
-  different fragments is an error: one run publishes one version of a package.
+- Duplicate URLs are ignored (a warning is printed). The same URL listed with
+  conflicting fragments or `arm64` settings is an error.
 - The list must contain at least one entry.
 - The upstream repository **must** contain a `debian/` directory with valid
-  Debian packaging metadata, and the build must produce an `amd64` `.deb`.
-  Check this on the upstream repository before submitting a PR.
+  Debian packaging metadata, and the build must produce an `amd64` (and, when
+  `arm64=true`, `arm64`) `.deb`. Check this on the upstream repository before
+  submitting a PR.
 - Preserve the license header and maintainer block at the top of the file.
 
 Packages are not published by a pull request alone. After a change is merged, a
