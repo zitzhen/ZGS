@@ -48,7 +48,7 @@ https://github.com/zitzhen/calamares-settings-zhento arm64=true
 # ---------------------------------------------------------------------------
 # Author: Oliver Lin <oliver@liuxiaozhen.dev>
 # Maintainer: Oliver Lin <oliver@liuxiaozhen.dev>
-https://github.com/zitzhen/GitTune
+https://github.com/zitzhen/GitTune arm64=true
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
