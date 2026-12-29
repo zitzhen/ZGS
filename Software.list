@@ -36,7 +36,7 @@
 # ---------------------------------------------------------------------------
 # Author: Oliver Lin <oliver@liuxiaozhen.dev>
 # Maintainer: Oliver Lin <oliver@liuxiaozhen.dev>
-https://github.com/zitzhen/patchsplit
+https://github.com/zitzhen/patchsplit arm64=true
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
