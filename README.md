@@ -1,9 +1,9 @@
 # ZGS — ZIT General Software Source
 
 **ZGS** (ZIT General Software Source) is a general-purpose Debian software
-repository maintained by ZIT Studio. It automatically builds `amd64` `.deb`
-packages from upstream GitHub projects, signs them, and publishes them as an
-`apt` repository hosted at <https://apt.zitzhen.cn>.
+repository maintained by ZIT Studio. It automatically builds `amd64` (and
+opt-in `arm64`) `.deb` packages from upstream GitHub projects, signs them, and
+publishes them as an `apt` repository hosted at <https://apt.zitzhen.cn>.
 
 > **Migration notice:** the old hostname `apt-general.zitzhen.cn` is being
 > deprecated and will **301-redirect** to `apt.zitzhen.cn`. Existing sources
@@ -46,7 +46,8 @@ directory. A manually triggered GitHub Actions workflow:
    [Building only selected repositories](#building-only-selected-repositories));
 2. Clones each upstream repository, installs its build dependencies with
    `mk-build-deps`, and runs `dpkg-buildpackage -b -us -uc` to produce `amd64`
-   binary packages. An entry may pin what is built with a `#` fragment
+   binary packages (and `arm64` on `ubuntu-24.04-arm` when the entry sets
+   `arm64=true`). An entry may pin what is built with a `#` fragment
    (`#tag=`, `#latest-tag`, `#branch=`); without one the upstream default branch
    is built. See [Pinning an upstream ref](#pinning-an-upstream-ref);
 3. Generates the apt indexes and `Release` metadata with
@@ -56,8 +57,8 @@ directory. A manually triggered GitHub Actions workflow:
 5. Generates a browsable `index.html` for the repository root and every
    subdirectory, so <https://apt.zitzhen.cn> can be explored in a
    browser like an Apache directory listing;
-6. Writes the log of every package build to `/log/<owner>-<repo>.log` and
-   publishes it next to the packages (see [Build logs](#build-logs));
+6. Writes the log of every package build to `/log/<run-dir>/<owner>-<repo>-<arch>.log`
+   and publishes it next to the packages (see [Build logs](#build-logs));
 7. Syncs the repository to Cloudflare R2 via `aws s3 sync` for `apt` to fetch.
    The `index.html` files are uploaded separately with a `text/html` content
    type, the logs with `text/plain`, and both with a short `max-age`, so
@@ -70,13 +71,14 @@ directory. A manually triggered GitHub Actions workflow:
 ZGS/
 ├── Software.list                 # Upstream software manifest (one GitHub repo URL per line)
 ├── scripts/
-│   ├── parse-software-list.sh   # Parses the manifest, emits the build-matrix JSON
+│   ├── parse-software-list.sh   # Parses the manifest, emits the repository JSON
+│   ├── expand-build-matrix.sh   # Expands repository entries into per-arch build jobs
 │   ├── resolve-upstream-ref.sh  # Resolves #tag=/#latest-tag/#branch= to a commit
 │   ├── select-software.sh       # Validates and applies the optional repository filter
 │   ├── merge-artifacts.sh       # Re-indexes published packages a filtered run skipped
-│   ├── diff-software-list.sh    # Computes repositories newly added since a base revision
-│   ├── build-deb.sh             # Builds an amd64 .deb from an upstream repository
-│   ├── publish-repo.sh          # Assembles, signs, and exports the apt metadata
+│   ├── diff-software-list.sh    # Computes repo/arch pairs needing build checks
+│   ├── build-deb.sh             # Builds a .deb for the target architecture from upstream
+│   ├── publish-repo.sh          # Assembles, signs, and exports multi-arch apt metadata
 │   ├── collect-logs.sh          # Copies build logs into /log/<run-dir>/ in the tree
 │   ├── log-file-name.sh         # Derives the published log name from a repo URL
 │   ├── log-run-dir.sh           # Derives the per-run archive directory name
@@ -114,8 +116,8 @@ sudo apt-get update
 sudo apt-get install <package-name>
 ```
 
-> The repository currently publishes packages for the `amd64` architecture,
-> the `stable` suite, and the `main` component only.
+> The repository publishes packages for `amd64` (and `arm64` for entries marked
+> `arm64=true` in `Software.list`) under the `stable` suite and `main` component.
 
 ### Browse the repository
 
@@ -156,9 +158,10 @@ https://apt.zitzhen.cn/log/2026-12-01-46640252167/zitzhen-patchsplit.log
   workflow, because a timestamp taken from an unknown `github` context field is
   silently substituted with an empty string. Each run therefore gets a fresh
   directory and nothing from an earlier run is replaced.
-- Inside a run directory the file name is `<owner>-<repo>.log`, derived from the
-  `Software.list` URL (`https://github.com/zitzhen/patchsplit` →
-  `zitzhen-patchsplit.log`).
+- Inside a run directory the file name is `<owner>-<repo>-<arch>.log`, derived
+  from the `Software.list` URL and target architecture
+  (`https://github.com/zitzhen/patchsplit` → `zitzhen-patchsplit-amd64.log` /
+  `zitzhen-patchsplit-arm64.log`).
 - Each log starts with the upstream URL, the requested ref, start time, runner
   and the workflow commit, and ends with the commit that was actually packaged
   (`source`), the finish time and the build's exit status, so a failed build is
@@ -222,12 +225,14 @@ Manifest rules (enforced by `scripts/parse-software-list.sh`):
 - An optional `#` fragment pins what is built instead of following the default
   branch: `#tag=v1.5.1`, `#latest-tag` or `#branch=dev` (see
   [Pinning an upstream ref](#pinning-an-upstream-ref));
+- An optional `arm64=true` / `arm64=false` flag after whitespace controls
+  whether the repository is also built on `arm64` (default `false`);
 - Blank lines and lines starting with `#` are ignored; an inline `#` preceded by
   whitespace starts a comment, while a `#` attached to the URL is the fragment;
-- Duplicate URLs are ignored (a warning is printed); the same URL with two
-  different fragments is an error, since one run publishes one version;
+- Duplicate URLs are ignored (a warning is printed); the same URL with
+  conflicting fragments or `arm64` flags is an error;
 - The upstream repository **must** contain a valid `debian/` directory and
-  produce an `amd64` `.deb`.
+  produce an `amd64` (and, when `arm64=true`, `arm64`) `.deb`.
 
 ## Building only selected repositories
 
