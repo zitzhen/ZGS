@@ -37,7 +37,7 @@ GitHub 仓库地址。手动触发的 GitHub Actions 工作流会：
    只构建指定的仓库，见[只构建指定的仓库](#只构建指定的仓库)）；
 2. 依次 clone 上游仓库，用 `mk-build-deps` 安装构建依赖，执行
    `dpkg-buildpackage -b -us -uc` 产出 `amd64` 二进制包（条目启用 `arm64=true`
-   时同时在 `ubuntu-24.04-arm` 上构建 `arm64`）。清单条目可用 `#` 片段
+   时同时在 `ubuntu-26.04-arm` 上构建 `arm64`）。清单条目可用 `#` 片段
    指定构建目标（`#tag=`、`#latest-tag`、`#branch=`），不写则跟随上游默认分支，
    见[固定上游版本](#固定上游版本)；
 3. 用 `dpkg-scanpackages` / `apt-ftparchive` 生成 apt 索引与 `Release` 元数据；

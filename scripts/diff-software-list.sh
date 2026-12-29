@@ -47,7 +47,7 @@ import sys
 
 RUNNERS = {
     "amd64": "ubuntu-latest",
-    "arm64": "ubuntu-24.04-arm",
+    "arm64": "ubuntu-26.04-arm",
 }
 
 base = {item["url"]: item for item in json.loads(sys.argv[1])}

@@ -4,7 +4,7 @@
 # runner assignments.
 #
 # Every entry is built for amd64 on ubuntu-latest. Entries with "arm64": true
-# also produce an arm64 build on ubuntu-24.04-arm.
+# also produce an arm64 build on ubuntu-26.04-arm.
 #
 # Usage: expand-build-matrix.sh [packages-json]
 #   If packages-json is omitted, reads the JSON array from stdin.
@@ -27,7 +27,7 @@ import sys
 
 RUNNERS = {
     "amd64": "ubuntu-latest",
-    "arm64": "ubuntu-24.04-arm",
+    "arm64": "ubuntu-26.04-arm",
 }
 
 entries = json.loads(sys.argv[1])

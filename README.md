@@ -46,7 +46,7 @@ directory. A manually triggered GitHub Actions workflow:
    [Building only selected repositories](#building-only-selected-repositories));
 2. Clones each upstream repository, installs its build dependencies with
    `mk-build-deps`, and runs `dpkg-buildpackage -b -us -uc` to produce `amd64`
-   binary packages (and `arm64` on `ubuntu-24.04-arm` when the entry sets
+   binary packages (and `arm64` on `ubuntu-26.04-arm` when the entry sets
    `arm64=true`). An entry may pin what is built with a `#` fragment
    (`#tag=`, `#latest-tag`, `#branch=`); without one the upstream default branch
    is built. See [Pinning an upstream ref](#pinning-an-upstream-ref);

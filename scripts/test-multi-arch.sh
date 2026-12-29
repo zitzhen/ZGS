@@ -82,7 +82,7 @@ import json, sys
 items = json.loads(sys.argv[1])
 assert items == [
     {"url": "https://github.com/zitzhen/GitTune", "ref": "tag=v1.6.2", "arch": "amd64", "runner": "ubuntu-latest"},
-    {"url": "https://github.com/zitzhen/GitTune", "ref": "tag=v1.6.2", "arch": "arm64", "runner": "ubuntu-24.04-arm"},
+    {"url": "https://github.com/zitzhen/GitTune", "ref": "tag=v1.6.2", "arch": "arm64", "runner": "ubuntu-26.04-arm"},
     {"url": "https://github.com/zitzhen/BlockIDE", "ref": "tag=v1.0.5-3", "arch": "amd64", "runner": "ubuntu-latest"},
 ], items
 PY
@@ -116,11 +116,11 @@ python3 - "$diff_out" <<'PY' || fail "diff-software-list.sh produced unexpected 
 import json, sys
 items = json.loads(sys.argv[1])
 assert items == [
-    {"url": "https://github.com/zitzhen/patchsplit", "ref": "", "arch": "arm64", "runner": "ubuntu-24.04-arm"},
+    {"url": "https://github.com/zitzhen/patchsplit", "ref": "", "arch": "arm64", "runner": "ubuntu-26.04-arm"},
     {"url": "https://github.com/zitzhen/GitTune", "ref": "tag=v2.0.0", "arch": "amd64", "runner": "ubuntu-latest"},
-    {"url": "https://github.com/zitzhen/GitTune", "ref": "tag=v2.0.0", "arch": "arm64", "runner": "ubuntu-24.04-arm"},
+    {"url": "https://github.com/zitzhen/GitTune", "ref": "tag=v2.0.0", "arch": "arm64", "runner": "ubuntu-26.04-arm"},
     {"url": "https://github.com/Iamliuxiaozhen/ScreenFlow", "ref": "", "arch": "amd64", "runner": "ubuntu-latest"},
-    {"url": "https://github.com/Iamliuxiaozhen/ScreenFlow", "ref": "", "arch": "arm64", "runner": "ubuntu-24.04-arm"},
+    {"url": "https://github.com/Iamliuxiaozhen/ScreenFlow", "ref": "", "arch": "arm64", "runner": "ubuntu-26.04-arm"},
 ], items
 PY
 
